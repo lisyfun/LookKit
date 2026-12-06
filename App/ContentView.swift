@@ -1,9 +1,16 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 struct ContentView: View {
     private let accentTop = Color(red: 0.36, green: 0.58, blue: 1.0)
     private let accentBottom = Color(red: 0.42, green: 0.29, blue: 0.92)
+
+    @State private var launchAtLogin = false
+    @State private var launchItemStatus: SMAppService.Status = .notRegistered
+    @State private var syncingLaunchItem = false
+    @State private var launchItemError: String?
+    @State private var showLaunchItemAlert = false
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
@@ -39,8 +46,19 @@ struct ContentView: View {
                 .padding(.horizontal, 26)
                 .padding(.vertical, 13)
         }
-        .frame(width: 660, height: 690)
+        .frame(width: 660, height: 756)
         .background(background)
+        .onAppear {
+            refreshLaunchItemStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshLaunchItemStatus()
+        }
+        .alert("自动启动", isPresented: $showLaunchItemAlert) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(launchItemError ?? "无法修改登录项。")
+        }
     }
 
     private var background: some View {
@@ -131,6 +149,37 @@ struct ContentView: View {
             }
             .controlSize(.large)
             .padding(.top, 2)
+
+            Divider()
+                .padding(.vertical, 1)
+
+            HStack(spacing: 12) {
+                Toggle("", isOn: $launchAtLogin)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .onChange(of: launchAtLogin) { _, enabled in
+                        updateLaunchAtLogin(enabled)
+                    }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("登录时自动启动")
+                        .font(.callout)
+                    Text(launchItemHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if launchItemStatus == .requiresApproval {
+                    Button("去允许") {
+                        openLoginItemSettings()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(accentTop)
+                }
+            }
         }
     }
 
@@ -172,6 +221,50 @@ struct ContentView: View {
     }
 
     // MARK: - 操作
+
+    private var launchItemHint: String {
+        switch launchItemStatus {
+        case .enabled:
+            return "已加入登录项，登录后会自动启动。"
+        case .requiresApproval:
+            return "已注册，需要在「系统设置 → 登录项与扩展」中允许。"
+        case .notFound:
+            return "系统找不到登录项，请把 App 放到「应用程序」后重试。"
+        default:
+            return "默认关闭；预览扩展本身不依赖 App 常驻。"
+        }
+    }
+
+    private func refreshLaunchItemStatus() {
+        syncingLaunchItem = true
+        launchItemStatus = SMAppService.mainApp.status
+        launchAtLogin = launchItemStatus == .enabled || launchItemStatus == .requiresApproval
+        DispatchQueue.main.async {
+            syncingLaunchItem = false
+        }
+    }
+
+    private func updateLaunchAtLogin(_ enabled: Bool) {
+        guard !syncingLaunchItem else { return }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            refreshLaunchItemStatus()
+        } catch {
+            launchItemError = "无法\(enabled ? "开启" : "关闭")自动启动：\(error.localizedDescription)"
+            showLaunchItemAlert = true
+            refreshLaunchItemStatus()
+        }
+    }
+
+    private func openLoginItemSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     private func openExtensionSettings() {
         let candidates = [

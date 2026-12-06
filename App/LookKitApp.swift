@@ -28,6 +28,6 @@ struct LookKitApp: App {
             ContentView()
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 660, height: 690)
+        .defaultSize(width: 660, height: 756)
     }
 }
