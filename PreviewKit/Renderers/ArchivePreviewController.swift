@@ -2,13 +2,13 @@ import AppKit
 import UniformTypeIdentifiers
 
 final class ArchivePreviewController: NSViewController, PreviewContentController,
-                                      NSTableViewDataSource, NSTableViewDelegate {
+                                      NSOutlineViewDataSource, NSOutlineViewDelegate {
 
-    private var entries: [ArchiveEntry] = []
+    private var roots: [ArchiveNode] = []
     private var format = ""
 
     private let headerLabel = NSTextField(labelWithString: "")
-    private let tableView = NSTableView()
+    private let outlineView = NSOutlineView()
     private let scrollView = NSScrollView()
 
     private static let dateFormatter: DateFormatter = {
@@ -27,10 +27,10 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(headerLabel)
 
-        configureTable()
+        configureOutline()
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.documentView = tableView
+        scrollView.documentView = outlineView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
@@ -51,7 +51,7 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
         view = container
     }
 
-    private func configureTable() {
+    private func configureOutline() {
         let nameColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
         nameColumn.title = "名称"
         nameColumn.minWidth = 200
@@ -74,35 +74,39 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
         dateColumn.minWidth = 130
         dateColumn.width = 160
 
-        tableView.addTableColumn(nameColumn)
-        tableView.addTableColumn(sizeColumn)
-        tableView.addTableColumn(compressedColumn)
-        tableView.addTableColumn(dateColumn)
-        tableView.headerView = NSTableHeaderView()
-        tableView.usesAlternatingRowBackgroundColors = true
-        tableView.rowHeight = 22
-        tableView.intercellSpacing = NSSize(width: 8, height: 2)
-        tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        tableView.allowsMultipleSelection = false
-        tableView.dataSource = self
-        tableView.delegate = self
+        outlineView.addTableColumn(nameColumn)
+        outlineView.addTableColumn(sizeColumn)
+        outlineView.addTableColumn(compressedColumn)
+        outlineView.addTableColumn(dateColumn)
+        outlineView.outlineTableColumn = nameColumn
+        outlineView.headerView = NSTableHeaderView()
+        outlineView.usesAlternatingRowBackgroundColors = true
+        outlineView.rowHeight = 22
+        outlineView.intercellSpacing = NSSize(width: 8, height: 2)
+        outlineView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        outlineView.allowsMultipleSelection = false
+        outlineView.indentationPerLevel = 14
+        outlineView.autoresizesOutlineColumn = true
+        outlineView.dataSource = self
+        outlineView.delegate = self
     }
 
     func prepare(url: URL) throws {
         do {
             let result = try ArchiveReader.read(url: url)
             format = result.format
-            entries = result.entries.sorted { left, right in
-                if left.isDirectory != right.isDirectory {
-                    return left.isDirectory && !right.isDirectory
-                }
-                return left.path.localizedStandardCompare(right.path) == .orderedAscending
-            }
+            roots = ArchiveTree.build(from: result.entries)
 
-            let totalSize = entries.reduce(Int64(0)) { $0 + $1.uncompressedSize }
-            let compressedTotal = entries.compactMap { $0.compressedSize }.reduce(Int64(0), +)
+            let counts = ArchiveTree.counts(in: roots)
+            let totalSize = result.entries
+                .filter { !$0.isDirectory }
+                .reduce(Int64(0)) { $0 + $1.uncompressedSize }
+            let compressedTotal = result.entries
+                .compactMap { $0.compressedSize }
+                .reduce(Int64(0), +)
 
-            var summary = "\(format) · \(entries.count) 项 · 原始 \(Self.bytes(totalSize))"
+            var summary = "\(format) · \(counts.directories) 个文件夹，\(counts.files) 个文件"
+            summary += " · 原始 \(Self.bytes(totalSize))"
             if compressedTotal > 0 {
                 summary += " · 压缩后 \(Self.bytes(compressedTotal))"
             }
@@ -113,50 +117,66 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
             headerLabel.textColor = .secondaryLabelColor
             headerLabel.stringValue = summary
         } catch {
-            entries = []
+            roots = []
             headerLabel.textColor = .systemRed
             headerLabel.stringValue = "无法解析压缩包：\(error.localizedDescription)"
         }
 
-        tableView.reloadData()
+        outlineView.reloadData()
+
+        if format != "" {
+            outlineView.expandItem(nil, expandChildren: roots.count <= 500)
+        }
     }
 
-    // MARK: - Table
+    // MARK: - Outline data source
 
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        entries.count
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        guard let node = item as? ArchiveNode else { return roots.count }
+        return node.children.count
     }
 
-    func tableView(
-        _ tableView: NSTableView,
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        guard let node = item as? ArchiveNode else { return roots[index] }
+        return node.children[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        guard let node = item as? ArchiveNode else { return false }
+        return node.isDirectory && !node.children.isEmpty
+    }
+
+    // MARK: - Outline delegate
+
+    func outlineView(
+        _ outlineView: NSOutlineView,
         viewFor tableColumn: NSTableColumn?,
-        row: Int
+        item: Any
     ) -> NSView? {
-        guard let column = tableColumn, row < entries.count else { return nil }
-        let entry = entries[row]
+        guard let column = tableColumn, let node = item as? ArchiveNode else { return nil }
 
         let cell = NSTableCellView()
         cell.identifier = column.identifier
-        cell.toolTip = entry.path
+        cell.toolTip = node.path
 
         let field = NSTextField(labelWithString: "")
         field.translatesAutoresizingMaskIntoConstraints = false
         field.lineBreakMode = .byTruncatingMiddle
-        field.font = .systemFont(ofSize: 12, weight: entry.isDirectory ? .medium : .regular)
+        field.font = .systemFont(ofSize: 12, weight: node.isDirectory ? .medium : .regular)
         cell.addSubview(field)
         cell.textField = field
 
         switch column.identifier.rawValue {
         case "name":
             let iconView = NSImageView()
-            iconView.image = fileIcon(for: entry)
+            iconView.image = fileIcon(for: node)
             iconView.imageScaling = .scaleProportionallyDown
             iconView.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(iconView)
             cell.imageView = iconView
 
             NSLayoutConstraint.activate([
-                iconView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+                iconView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
                 iconView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 iconView.widthAnchor.constraint(equalToConstant: 16),
                 iconView.heightAnchor.constraint(equalToConstant: 16),
@@ -164,19 +184,23 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
                 field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
                 field.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
-            field.stringValue = entry.path
+            field.stringValue = node.name
 
         case "size":
             field.alignment = .right
             field.textColor = .secondaryLabelColor
-            field.stringValue = entry.isDirectory ? "—" : Self.bytes(entry.uncompressedSize)
+            if node.isDirectory {
+                field.stringValue = node.fileCount > 0 ? Self.bytes(node.totalSize) : "—"
+            } else {
+                field.stringValue = Self.bytes(node.totalSize)
+            }
             constrainTrailing(field, in: cell)
 
         case "compressed":
             field.alignment = .right
             field.textColor = .secondaryLabelColor
-            if let compressed = entry.compressedSize {
-                field.stringValue = Self.bytes(compressed)
+            if node.hasAllCompressed, node.totalCompressed > 0 || !node.isDirectory {
+                field.stringValue = Self.bytes(node.totalCompressed)
             } else {
                 field.stringValue = "—"
             }
@@ -184,7 +208,7 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
 
         case "date":
             field.textColor = .secondaryLabelColor
-            field.stringValue = entry.modified.map(Self.dateFormatter.string(from:)) ?? ""
+            field.stringValue = node.entry?.modified.map(Self.dateFormatter.string(from:)) ?? ""
             constrainTrailing(field, in: cell)
 
         default:
@@ -202,11 +226,11 @@ final class ArchivePreviewController: NSViewController, PreviewContentController
         ])
     }
 
-    private func fileIcon(for entry: ArchiveEntry) -> NSImage {
-        if entry.isDirectory {
+    private func fileIcon(for node: ArchiveNode) -> NSImage {
+        if node.isDirectory {
             return NSWorkspace.shared.icon(for: .folder)
         }
-        let ext = (entry.path as NSString).pathExtension
+        let ext = (node.name as NSString).pathExtension
         if let type = UTType(filenameExtension: ext) {
             return NSWorkspace.shared.icon(for: type)
         }
