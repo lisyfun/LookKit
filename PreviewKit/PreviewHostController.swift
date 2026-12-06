@@ -72,7 +72,10 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
 
     // MARK: - Routing
 
-    private static let archiveExtensions: Set<String> = ["zip", "tar", "gz", "tgz"]
+    private static let archiveExtensions: Set<String> = [
+        "zip", "tar", "gz", "tgz",
+        "7z", "rar", "xz", "bz2", "zst", "iso", "cpio", "lzma", "lz4"
+    ]
 
     private static let markdownExtensions: Set<String> = [
         "md", "markdown", "mdown", "mkd", "mkdn", "mdx"
@@ -105,7 +108,14 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
             || conforms(type, to: "public.zip-archive")
             || conforms(type, to: "public.tar-archive")
             || conforms(type, to: "org.gnu.gnu-zip-archive")
-            || conforms(type, to: "org.gnu.gnu-zip-tar-archive") {
+            || conforms(type, to: "org.gnu.gnu-zip-tar-archive")
+            || conforms(type, to: "org.7-zip.7-zip-archive")
+            || conforms(type, to: "com.rarlab.rar-archive")
+            || conforms(type, to: "org.tukaani.xz-archive")
+            || conforms(type, to: "public.bzip2-archive")
+            || conforms(type, to: "com.facebook.zstandard-archive")
+            || conforms(type, to: "public.iso-image")
+            || conforms(type, to: "public.cpio-archive") {
             return try checked(.archive)
         }
         if Self.markdownExtensions.contains(ext) || conforms(type, to: "public.markdown") {

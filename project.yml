@@ -66,6 +66,7 @@ targets:
         OTHER_LDFLAGS:
           - $(inherited)
           - "-lz"
+          - "-larchive"
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../Frameworks"

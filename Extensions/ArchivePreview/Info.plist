@@ -38,6 +38,15 @@
 				<string>org.gnu.gnu-tar-archive</string>
 				<string>org.gnu.gnu-zip-archive</string>
 				<string>org.gnu.gnu-zip-tar-archive</string>
+				<string>org.7-zip.7-zip-archive</string>
+				<string>com.rarlab.rar-archive</string>
+				<string>org.tukaani.xz-archive</string>
+				<string>org.tukaani.lzma-archive</string>
+				<string>public.bzip2-archive</string>
+				<string>com.facebook.zstandard-archive</string>
+				<string>public.iso-image</string>
+				<string>public.cpio-archive</string>
+				<string>public.lz4-archive</string>
 			</array>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>

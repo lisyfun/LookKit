@@ -27,26 +27,22 @@ enum ArchiveReader {
     }
 
     static func read(url: URL) throws -> Result {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        } catch {
-            throw PreviewError.unreadable(url.lastPathComponent)
-        }
-
-        guard data.count >= 4 else {
+        let head = readPrefix(url, 512)
+        guard head.count >= 4 else {
             throw PreviewError.unsupportedType(url.pathExtension)
         }
 
         // ZIP: local file header / empty archive / spanned marker
-        if data[0] == 0x50, data[1] == 0x4B,
-           data[2] == 0x03 || data[2] == 0x05 || data[2] == 0x07 {
+        if head[0] == 0x50, head[1] == 0x4B,
+           head[2] == 0x03 || head[2] == 0x05 || head[2] == 0x07 {
+            let data = try load(url)
             let entries = try ZipArchiveReader.entries(in: data)
             return Result(format: "ZIP", entries: entries, truncated: entries.count >= maxEntries)
         }
 
         // gzip：可能是 tar.gz、zip.gz，或单个压缩文件
-        if data[0] == 0x1F, data[1] == 0x8B {
+        if head[0] == 0x1F, head[1] == 0x8B {
+            let data = try load(url)
             let decompressed = try GzipArchiveReader.decompress(data)
 
             if TarArchiveReader.looksLikeTar(decompressed) {
@@ -81,12 +77,36 @@ enum ArchiveReader {
             return Result(format: "GZIP", entries: [entry], truncated: false)
         }
 
-        if TarArchiveReader.looksLikeTar(data) {
+        if TarArchiveReader.looksLikeTar(head) {
+            let data = try load(url)
             let entries = try TarArchiveReader.entries(in: data)
             return Result(format: "TAR", entries: entries, truncated: entries.count >= maxEntries)
         }
 
+        // 其余格式（7z / RAR / xz / bzip2 / zstd / ISO 等）交给系统 libarchive。
+        if let entries = LibarchiveReader.entries(url: url, maxEntries: maxEntries) {
+            return Result(
+                format: LibarchiveReader.formatName(for: url),
+                entries: entries,
+                truncated: entries.count >= maxEntries
+            )
+        }
+
         throw PreviewError.unsupportedType(url.pathExtension)
+    }
+
+    private static func load(_ url: URL) throws -> Data {
+        do {
+            return try Data(contentsOf: url, options: [.mappedIfSafe])
+        } catch {
+            throw PreviewError.unreadable(url.lastPathComponent)
+        }
+    }
+
+    private static func readPrefix(_ url: URL, _ length: Int) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: length)) ?? Data()
     }
 }
 
