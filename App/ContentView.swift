@@ -2,66 +2,176 @@ import AppKit
 import SwiftUI
 
 struct ContentView: View {
+    private let accentTop = Color(red: 0.36, green: 0.58, blue: 1.0)
+    private let accentBottom = Color(red: 0.42, green: 0.29, blue: 0.92)
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
+    }
+
+    private var appIcon: NSImage {
+        NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
+    }
+
+    private var accentGradient: LinearGradient {
+        LinearGradient(colors: [accentTop, accentBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                Image(systemName: "eye.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("LookKit 快速查看")
-                        .font(.title2.bold())
-                    Text("Markdown · 代码 · 压缩包 · 视频")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 26)
+                .padding(.top, 22)
+                .padding(.bottom, 18)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    formatsCard
+                    setupCard
+                    diagnosticsCard
                 }
+                .padding(.horizontal, 26)
+                .padding(.bottom, 10)
+            }
+            .scrollIndicators(.never)
+
+            footer
+                .padding(.horizontal, 26)
+                .padding(.vertical, 13)
+        }
+        .frame(width: 660, height: 690)
+        .background(background)
+    }
+
+    private var background: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            RadialGradient(
+                colors: [accentTop.opacity(0.16), .clear],
+                center: .topLeading,
+                startRadius: 0,
+                endRadius: 560
+            )
+        }
+        .ignoresSafeArea()
+    }
+
+    private var header: some View {
+        HStack(spacing: 15) {
+            Image(nsImage: appIcon)
+                .resizable()
+                .frame(width: 62, height: 62)
+                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("LookKit")
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("Quick Look 聚合预览")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
-            GroupBox("启用扩展") {
-                VStack(alignment: .leading, spacing: 9) {
-                    Label("首次使用，需要在系统设置里手动开启「快速查看」扩展。", systemImage: "1.circle")
-                    Label("开启后，在 Finder 中选中文件按空格即可预览。", systemImage: "2.circle")
-                    Label("如果没反应，点下面的「重置预览服务」。", systemImage: "3.circle")
-                    HStack(spacing: 10) {
-                        Button("打开扩展设置") { openExtensionSettings() }
-                        Button("生成示例文件") { makeSamples() }
-                        Button("重置预览服务") { resetQuickLook() }
-                    }
-                    .padding(.top, 4)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer()
+
+            Text("v\(version)")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(.quaternary))
+        }
+    }
+
+    private var formatsCard: some View {
+        Card(title: "支持的格式") {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3),
+                spacing: 8
+            ) {
+                FormatChip(icon: "text.alignleft", title: "Markdown")
+                FormatChip(icon: "chevron.left.forwardslash.chevron.right", title: "JSON / 源码")
+                FormatChip(icon: "doc.plaintext", title: "纯文本")
+                FormatChip(icon: "archivebox", title: "压缩包")
+                FormatChip(icon: "play.rectangle", title: "视频")
+                FormatChip(icon: "folder", title: "文件夹")
+            }
+        }
+    }
+
+    private var setupCard: some View {
+        Card(title: "启用扩展") {
+            VStack(alignment: .leading, spacing: 11) {
+                StepRow(number: 1, text: "首次使用，在系统设置里开启「快速查看」扩展。")
+                StepRow(number: 2, text: "在 Finder 中选中文件，按空格即可预览。")
+                StepRow(number: 3, text: "没有反应时，用「重置预览服务」刷新缓存。")
             }
 
-            GroupBox("命令行排查") {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("查看已注册的扩展")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("pluginkit -m -p com.apple.quicklook.preview | grep lookkit")
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-
-                    Text("重置预览服务")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("qlmanage -r && qlmanage -r cache && killall Finder")
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
+            HStack(spacing: 10) {
+                Button {
+                    openExtensionSettings()
+                } label: {
+                    Label("打开扩展设置", systemImage: "gearshape")
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.borderedProminent)
+                .tint(accentTop)
+
+                Button {
+                    makeSamples()
+                } label: {
+                    Label("生成示例文件", systemImage: "doc.badge.plus")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    resetQuickLook()
+                } label: {
+                    Label("重置预览服务", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
             }
+            .controlSize(.large)
+            .padding(.top, 2)
+        }
+    }
 
-            Spacer(minLength: 0)
+    private var diagnosticsCard: some View {
+        Card(title: "排查") {
+            CommandRow(
+                title: "查看已注册的扩展",
+                command: "pluginkit -m -p com.apple.quicklook.preview | grep lookkit"
+            )
+            CommandRow(
+                title: "重置预览服务",
+                command: "qlmanage -r && qlmanage -r cache && killall Finder"
+            )
+        }
+    }
 
-            Text("LookKit MVP 0.1 · MIT")
-                .font(.caption2)
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Label("扩展独立运行，退出 LookKit 后依然可用。", systemImage: "checkmark.seal")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("退出 LookKit") {
+                NSApp.terminate(nil)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Text("MIT · v\(version)")
+                .font(.caption)
                 .foregroundStyle(.tertiary)
         }
-        .padding(24)
-        .frame(width: 600)
+        .padding(.top, 6)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(height: 1)
+        }
     }
+
+    // MARK: - 操作
 
     private func openExtensionSettings() {
         let candidates = [
@@ -158,7 +268,7 @@ struct ContentView: View {
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try? "first".write(to: folder.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
         try? "second".write(to: folder.appendingPathComponent("b.md"), atomically: true, encoding: .utf8)
-        try? fm.createDirectory(at: folder.appendingPathComponent("Nested", isDirectory: true), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: folder.appendingPathComponent("Nested"), withIntermediateDirectories: true)
 
         NSWorkspace.shared.activateFileViewerSelecting([dir])
     }
@@ -168,6 +278,127 @@ struct ContentView: View {
         task.executableURL = URL(fileURLWithPath: "/bin/zsh")
         task.arguments = ["-c", "qlmanage -r; qlmanage -r cache; killall Finder"]
         try? task.run()
+    }
+}
+
+// MARK: - 组件
+
+private struct Card<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text(title)
+                .font(.headline)
+            content
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06))
+        }
+    }
+}
+
+private struct FormatChip: View {
+    let icon: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 15)
+            Text(title)
+                .font(.callout)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
+private struct StepRow: View {
+    let number: Int
+    let text: String
+
+    private var gradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 0.36, green: 0.58, blue: 1.0),
+                Color(red: 0.42, green: 0.29, blue: 0.92)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Text("\(number)")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 21, height: 21)
+                .background(Circle().fill(gradient))
+                .padding(.top, 0.5)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+private struct CommandRow: View {
+    let title: String
+    let command: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        copied = false
+                    }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption)
+                        .foregroundStyle(copied ? .green : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("复制命令")
+            }
+
+            Text(command)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    Color(nsColor: .textBackgroundColor).opacity(0.75),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.06))
+                }
+        }
     }
 }
 

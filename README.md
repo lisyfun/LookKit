@@ -72,6 +72,7 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 ## 说明
 
 - 最低系统：macOS 15.6。
+- LookKit 以 `LSUIElement` 辅助应用运行，不占 Dock；启动时窗口会主动到前台。关闭窗口后进程留在后台，可从 Finder 再次打开，或点窗口右下角「退出 LookKit」彻底退出。应用图标由 `App/Assets.xcassets/AppIcon.appiconset` 提供。
 - 使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），适合本机开发；分发前需要换成 Developer ID 或 App Store 签名。
 - Markdown 渲染器是内置的轻量实现，直接生成 `NSAttributedString` 交给 `NSTextView`，不依赖第三方包。**没有用 WKWebView**：Quick Look 扩展沙盒里 WebKit 的 GPU / WebContent 进程会被系统终止，页面加载后是空白。支持标题、段落、列表、任务列表、引用、代码块、表格、分割线和常见行内语法。
 - JSON 预览会先校验，再按 2 空格缩进重新排版并线性着色（键、字符串、数字、`true`/`false`/`null`、标点）。格式化是一次扫描，着色也是一次扫描且不复制剩余文本，接近 1 MB 的压缩 JSON 也能在 1 秒内打开，不会因为超长单行或逐条正则匹配卡住。
