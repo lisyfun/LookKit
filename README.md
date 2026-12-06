@@ -81,7 +81,7 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
   2. **无损转封装**：用内嵌的 libavformat 把视频流直接装进 MP4（`+faststart`，最多 10 分钟），H.264 / HEVC / MPEG-4 这类 AVFoundation 能解的编码走这一级，速度快、几乎不占 CPU。
   3. **分片转码**：转封装失败或结果仍不可播时（VP9、AV1、Xvid 等），解码后重新编码为 H.264 + AAC，按 2 秒切段，**转好一段就播一段**，边转边播；优先用 VideoToolbox 硬件编码。
 - 转码是有损的，只处理前 2 分钟；分片播放可以让你在 1～2 秒内开始看，而不是等整个视频转完。
-- 转码阶段的进度条是按整段视频时长画的（时长用 libavformat 直接读容器，AVFoundation 对 MKV / WebM / AVI 常常给不出 duration）；全部分片转完后会自动换成完整时间轴，播放位置保持不变。
+- 转码阶段的进度条是按整段视频时长画的（时长用 libavformat 直接读容器，AVFoundation 对 MKV / WebM / AVI 常常给不出 duration）；这时拖动只能跳到已经转好的部分，全部分片转完后会自动换成完整时间轴，播放位置保持不变。
 - Quick Look 扩展受 App Sandbox 限制，**不能 `exec` 任何外部或内置的辅助二进制**（`ffmpeg` CLI 即使拷进 appex 也返回 `isExecutableFile == false`），所以 ffmpeg 必须以动态库形式链接进共享框架；这也是 `Scripts/bundle-ffmpeg.sh` 存在的原因。
 - 内嵌的 ffmpeg 动态库来自 Homebrew，本机是 ffmpeg 9.1（针对 macOS 27 构建）。工程 deployment target 是 macOS 15.6，在更低系统上运行时这些 .dylib 可能无法加载，届时需要用对应系统构建的 ffmpeg 重新打包。
 - 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md` / `.mkv`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。

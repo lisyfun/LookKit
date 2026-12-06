@@ -411,6 +411,7 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
     private func performSeek(to target: Double) {
         let clamped = min(max(target, 0), previewDuration)
         if queuePlayer == nil, let player {
+            debugOutcome("seek-full \(String(format: "%.1f", clamped))")
             player.seek(
                 to: CMTime(seconds: clamped, preferredTimescale: 600),
                 toleranceBefore: .zero,
@@ -428,6 +429,7 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         guard let index = transcodeSegments.firstIndex(where: { clamped < $0.start + $0.duration }) else {
             return
         }
+        debugOutcome("seek-queue \(String(format: "%.1f", clamped))")
         let segment = transcodeSegments[index]
         let within = max(clamped - segment.start, 0)
         let wasPlaying = queue.rate != 0
@@ -535,6 +537,7 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         playerView.controlsStyle = .floating
         controlBar.isHidden = true
         stopPositionTimer()
+        debugOutcome("timeline")
         if target > 0.05 {
             newPlayer.seek(
                 to: CMTime(seconds: target, preferredTimescale: 600),
