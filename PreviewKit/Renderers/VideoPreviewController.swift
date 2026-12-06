@@ -2,7 +2,7 @@ import AVFoundation
 import AVKit
 import AppKit
 
-/// 冷门视频格式（MKV / WebM / AVI / WMV / FLV 等）的预览。
+/// 常见冷门视频（MKV / WebM / AVI）的预览。
 /// 先用 AVFoundation 直接播放；不行就用内置的 libavformat 无损转封装成 MP4，
 /// 再交给 AVPlayerView 播放。不解码画面，所以不依赖外部 ffmpeg 进程。
 final class VideoPreviewController: NSViewController, DeferredPreviewContentController {
@@ -17,6 +17,8 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
     private var endObserver: NSObjectProtocol?
     private var outputURL: URL?
     private var sourceURL: URL?
+    private var queuePlayer: AVQueuePlayer?
+    private var segmentDirectory: URL?
 
     override func loadView() {
         let container = NSView()
@@ -112,13 +114,13 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                 }
                 remuxed = output
             } catch {
-                // 容器装不下这种编码（WMV/FLV 等），直接走转码。
+                // MP4 装不下这种编码（VP9/AV1/Xvid 等），直接走转码。
             }
             if let remuxed {
                 try? FileManager.default.removeItem(at: remuxed)
             }
 
-            // 第二步：解码后重新编码为 H.264 + AAC。
+            // 第二步：解码后重新编码为 H.264 + AAC，按 2 秒切段，转一段播一段。
             var totalSeconds = FfmpegTranscode.maxSeconds
             if let duration = try? await AVURLAsset(url: url).load(.duration) {
                 let seconds = duration.seconds
@@ -126,32 +128,67 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                     totalSeconds = min(totalSeconds, seconds)
                 }
             }
+
+            let segmentDirectory = directory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(
+                    at: segmentDirectory,
+                    withIntermediateDirectories: true
+                )
+            } catch {
+                await MainActor.run { self?.showMessage("无法创建临时目录") }
+                return
+            }
             await MainActor.run {
+                self?.segmentDirectory = segmentDirectory
                 self?.showTranscodeProgress(seconds: 0, total: totalSeconds)
             }
-            do {
-                let output = try FfmpegTranscode.makePlayableCopy(of: url, in: directory) { seconds in
-                    Task { @MainActor [weak self] in
-                        self?.showTranscodeProgress(seconds: seconds, total: totalSeconds)
-                    }
-                }
-                let outputPlayable = await Self.isPlayable(output)
 
-                await MainActor.run {
-                    self?.outputURL = output
-                    if outputPlayable {
-                        self?.debugOutcome("transcode")
-                        self?.startPlayback(output)
-                    } else {
-                        self?.debugOutcome("transcode-unplayable")
-                        self?.showMessage("已用 ffmpeg 转码，但系统仍无法播放这段视频。")
+            let segmentLength = FfmpegTranscode.segmentSeconds
+            var start = 0.0
+            var lastItem: AVPlayerItem?
+
+            while start < totalSeconds {
+                let duration = min(segmentLength, totalSeconds - start)
+                do {
+                    let segment = try FfmpegTranscode.makeSegment(
+                        of: url,
+                        in: segmentDirectory,
+                        start: start,
+                        duration: duration
+                    ) { seconds in
+                        Task { @MainActor [weak self] in
+                            self?.showTranscodeProgress(seconds: seconds, total: totalSeconds)
+                        }
                     }
+
+                    lastItem = await MainActor.run {
+                        guard let self else { return nil }
+                        if self.queuePlayer == nil {
+                            self.debugOutcome("segments")
+                            self.startQueuePlayback()
+                        }
+                        return self.appendSegment(segment)
+                    }
+                } catch {
+                    let message = (error as? FfmpegTranscode.Failure)?.message ?? error.localizedDescription
+                    await MainActor.run {
+                        self?.debugOutcome("failed: \(message)")
+                        if self?.queuePlayer == nil {
+                            self?.showMessage("无法用 ffmpeg 处理此视频\n\(message)")
+                        } else {
+                            self?.player?.pause()
+                        }
+                    }
+                    return
                 }
-            } catch {
-                let message = (error as? FfmpegTranscode.Failure)?.message ?? error.localizedDescription
-                await MainActor.run {
-                    self?.debugOutcome("failed: \(message)")
-                    self?.showMessage("无法用 ffmpeg 处理此视频\n\(message)")
+                start += duration
+            }
+
+            await MainActor.run {
+                if let lastItem {
+                    self?.registerEndRewind(for: lastItem)
                 }
             }
         }
@@ -189,6 +226,33 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         playerView.player = player
         player.play()
 
+        registerEndRewind(for: item)
+    }
+
+    /// 分片转码时使用：先把队列播放器搭好，之后转好一段插入一段。
+    private func startQueuePlayback() {
+        statusStack.isHidden = true
+        playerView.isHidden = false
+
+        let queue = AVQueuePlayer()
+        // 注意：不能设 actionAtItemEnd = .pause，否则每个分片播完都会停住。
+        queuePlayer = queue
+        player = queue
+        playerView.player = queue
+        queue.play()
+    }
+
+    @discardableResult
+    private func appendSegment(_ url: URL) -> AVPlayerItem {
+        let item = AVPlayerItem(url: url)
+        queuePlayer?.insert(item, after: nil)
+        if queuePlayer?.rate == 0 {
+            queuePlayer?.play()
+        }
+        return item
+    }
+
+    private func registerEndRewind(for item: AVPlayerItem) {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
@@ -214,8 +278,9 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         statusStack.isHidden = false
     }
 
-    /// 转码进度：换掉转圈，显示确定进度条。
+    /// 转码进度：换掉转圈，显示确定进度条。已经开播后不再更新。
     private func showTranscodeProgress(seconds: Double, total: Double) {
+        guard player == nil else { return }
         spinner.stopAnimation(nil)
         spinner.isHidden = true
         playerView.isHidden = true
@@ -249,8 +314,12 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
             NotificationCenter.default.removeObserver(endObserver)
         }
         player?.pause()
+        queuePlayer?.removeAllItems()
         if let outputURL {
             try? FileManager.default.removeItem(at: outputURL)
+        }
+        if let segmentDirectory {
+            try? FileManager.default.removeItem(at: segmentDirectory)
         }
     }
 }

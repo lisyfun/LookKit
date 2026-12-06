@@ -1,11 +1,13 @@
-// 用 libavcodec 做「解码 -> H.264 + AAC -> MP4」的转码兜底。
-// 用于容器能封装但 AVFoundation 解不了的编码（VP9 / WMV / FLV / RealVideo 等）。
+// 用 libavcodec 做「解码 -> H.264 + AAC -> MP4 分片」的转码。
+// 用于容器能封装但 AVFoundation 解不了的编码（VP9 / AV1 / Xvid 等）。
+// 每段只转 duration 秒，输出独立的 MP4，播放器可以转一段播一段。
 // 优先用 VideoToolbox 硬件编码，失败则回落到 libx264。
 
 #include "FfmpegTranscodeShim.h"
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/audio_fifo.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libavutil/imgutils.h>
@@ -45,6 +47,7 @@ typedef struct {
     AVFrame *decoded;
     AVFrame *converted;
     AVFrame *audio_frame;
+    AVAudioFifo *audio_fifo;
     AVPacket *packet;
     int video_index;
     int audio_index;
@@ -52,8 +55,8 @@ typedef struct {
     int audio_out_index;
     int64_t video_frames;
     int64_t audio_samples;
-    int audio_capacity;
-    double max_seconds;
+    double start_seconds;
+    double end_seconds;
     int stopped;
     lk_progress_callback progress;
     void *progress_opaque;
@@ -171,7 +174,9 @@ static int lk_setup_video(lk_transcode *c, char **error_out) {
     }
     video_enc->framerate = frame_rate;
     video_enc->time_base = av_inv_q(frame_rate);
-    video_enc->gop_size = 50;
+    // 每 2 秒一个关键帧，和 HLS 分片时长对齐，切分片时才不用等太久。
+    int gop = (int)(2 * frame_rate.num / frame_rate.den);
+    video_enc->gop_size = gop > 0 ? gop : 50;
     video_enc->max_b_frames = 0;
     video_enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
 
@@ -182,7 +187,6 @@ static int lk_setup_video(lk_transcode *c, char **error_out) {
         video_enc->rc_max_rate = video_enc->bit_rate;
         video_enc->rc_buffer_size = (int)(video_enc->bit_rate / 2);
         av_opt_set(video_enc->priv_data, "allow_sw", "1", 0);
-        av_opt_set(video_enc->priv_data, "realtime", "1", 0);
     } else {
         av_opt_set(video_enc->priv_data, "preset", "veryfast", 0);
         av_opt_set(video_enc->priv_data, "crf", "23", 0);
@@ -249,6 +253,14 @@ static int lk_setup_audio(lk_transcode *c, char **error_out) {
     }
     c->audio_enc = audio_enc;
 
+    // AAC 编码器要求除最后一帧外，每帧恰好 frame_size 个采样；用 fifo 攒够再编码。
+    c->audio_fifo = av_audio_fifo_alloc(audio_enc->sample_fmt,
+                                        audio_enc->ch_layout.nb_channels, 8192);
+    if (!c->audio_fifo) {
+        lk_set_message(error_out, "内存不足");
+        return -1;
+    }
+
     AVStream *target = avformat_new_stream(c->out, NULL);
     if (!target) {
         lk_set_message(error_out, "无法创建音频轨道");
@@ -268,7 +280,15 @@ static int lk_process_video_frame(lk_transcode *c, AVFrame *frame,
     if (frame->pts != AV_NOPTS_VALUE) {
         seconds = frame->pts * av_q2d(c->video_dec->pkt_timebase);
     } else {
-        seconds = (double)c->video_frames * av_q2d(encoder->time_base);
+        seconds = c->start_seconds + (double)c->video_frames * av_q2d(encoder->time_base);
+    }
+    // 分段转码：跳过起点之前的帧，到终点就停。
+    if (seconds + 0.010 < c->start_seconds) {
+        return 0;
+    }
+    if (c->end_seconds > 0 && seconds >= c->end_seconds) {
+        c->stopped = 1;
+        return 0;
     }
     if (seconds > 0) {
         lk_report_progress(c, seconds);
@@ -318,11 +338,86 @@ static int lk_process_video_frame(lk_transcode *c, AVFrame *frame,
     return lk_receive_packets(c, encoder, c->out->streams[c->video_out_index], error_out);
 }
 
+// 确保音频输出帧已分配（容量为编码器要求的 frame_size）。
+static int lk_ensure_audio_frame(lk_transcode *c, char **error_out) {
+    if (c->audio_frame) {
+        return 0;
+    }
+    AVCodecContext *encoder = c->audio_enc;
+    c->audio_frame = av_frame_alloc();
+    if (!c->audio_frame) {
+        lk_set_message(error_out, "内存不足");
+        return -1;
+    }
+    c->audio_frame->nb_samples = encoder->frame_size > 0 ? encoder->frame_size : 1024;
+    c->audio_frame->format = encoder->sample_fmt;
+    c->audio_frame->sample_rate = encoder->sample_rate;
+    av_channel_layout_copy(&c->audio_frame->ch_layout, &encoder->ch_layout);
+    int ret = av_frame_get_buffer(c->audio_frame, 0);
+    if (ret < 0) {
+        lk_set_error(error_out, ret, "内存不足");
+        return -1;
+    }
+    return 0;
+}
+
+static int lk_send_audio_frame(lk_transcode *c, int samples, char **error_out) {
+    int ret = av_frame_make_writable(c->audio_frame);
+    if (ret < 0) {
+        lk_set_error(error_out, ret, "内存不足");
+        return -1;
+    }
+    av_audio_fifo_read(c->audio_fifo, (void **)c->audio_frame->data, samples);
+    c->audio_frame->nb_samples = samples;
+    c->audio_frame->pts = c->audio_samples;
+    c->audio_samples += samples;
+    ret = avcodec_send_frame(c->audio_enc, c->audio_frame);
+    if (ret < 0) {
+        lk_set_error(error_out, ret, "音频编码失败");
+        return -1;
+    }
+    return lk_receive_packets(c, c->audio_enc,
+                              c->out->streams[c->audio_out_index], error_out);
+}
+
+// 把 fifo 里的完整帧全部编码；flush_last 时把不足一帧的尾巴作为最后一帧送出。
+static int lk_drain_audio_fifo(lk_transcode *c, int flush_last, char **error_out) {
+    if (!c->audio_enc || !c->audio_fifo) {
+        return 0;
+    }
+    if (lk_ensure_audio_frame(c, error_out) < 0) {
+        return -1;
+    }
+    int frame_size = c->audio_enc->frame_size > 0 ? c->audio_enc->frame_size : 1024;
+    for (;;) {
+        int available = av_audio_fifo_size(c->audio_fifo);
+        if (available >= frame_size) {
+            if (lk_send_audio_frame(c, frame_size, error_out) < 0) {
+                return -1;
+            }
+        } else if (flush_last && available > 0) {
+            return lk_send_audio_frame(c, available, error_out);
+        } else {
+            return 0;
+        }
+    }
+}
+
 static int lk_process_audio_frame(lk_transcode *c, AVFrame *frame,
                                   char **error_out) {
     AVCodecContext *encoder = c->audio_enc;
     if (!encoder) {
         return 0;
+    }
+
+    if (frame->pts != AV_NOPTS_VALUE) {
+        double seconds = frame->pts * av_q2d(c->audio_dec->pkt_timebase);
+        if (seconds + 0.020 < c->start_seconds) {
+            return 0;
+        }
+        if (c->end_seconds > 0 && seconds > c->end_seconds + 0.050) {
+            return 0;
+        }
     }
 
     if (!c->swr) {
@@ -340,82 +435,80 @@ static int lk_process_audio_frame(lk_transcode *c, AVFrame *frame,
         }
     }
 
-    if (!c->audio_frame) {
-        c->audio_frame = av_frame_alloc();
-        if (!c->audio_frame) {
-            lk_set_message(error_out, "内存不足");
-            return -1;
-        }
-        c->audio_frame->nb_samples = encoder->frame_size > 0 ? encoder->frame_size : 1024;
-        c->audio_frame->format = encoder->sample_fmt;
-        c->audio_frame->sample_rate = encoder->sample_rate;
-        av_channel_layout_copy(&c->audio_frame->ch_layout, &encoder->ch_layout);
-        c->audio_capacity = c->audio_frame->nb_samples;
-        int ret = av_frame_get_buffer(c->audio_frame, 0);
-        if (ret < 0) {
-            lk_set_error(error_out, ret, "内存不足");
-            return -1;
-        }
+    int channels = encoder->ch_layout.nb_channels;
+    int max_out = (int)av_rescale_rnd(
+        swr_get_delay(c->swr, frame->sample_rate) + frame->nb_samples,
+        encoder->sample_rate, frame->sample_rate, AV_ROUND_UP);
+    if (max_out <= 0) {
+        return 0;
     }
 
-    int capacity = c->audio_capacity;
-    int ret = av_frame_make_writable(c->audio_frame);
+    uint8_t **out = NULL;
+    int linesize = 0;
+    int ret = av_samples_alloc_array_and_samples(&out, &linesize, channels,
+                                                 max_out, encoder->sample_fmt, 0);
     if (ret < 0) {
         lk_set_error(error_out, ret, "内存不足");
         return -1;
     }
 
-    int got = swr_convert(c->swr, c->audio_frame->data, capacity,
+    int got = swr_convert(c->swr, out, max_out,
                           (const uint8_t **)frame->extended_data, frame->nb_samples);
     if (got < 0) {
+        av_freep(&out[0]);
+        av_freep(&out);
         lk_set_error(error_out, got, "音频重采样失败");
         return -1;
     }
-    if (got == 0) {
-        return 0;
-    }
-
-    c->audio_frame->nb_samples = got;
-    c->audio_frame->pts = c->audio_samples;
-    c->audio_samples += got;
-
-    ret = avcodec_send_frame(encoder, c->audio_frame);
-    if (ret < 0) {
-        lk_set_error(error_out, ret, "音频编码失败");
+    if (got > 0 && av_audio_fifo_write(c->audio_fifo, (void **)out, got) < 0) {
+        av_freep(&out[0]);
+        av_freep(&out);
+        lk_set_message(error_out, "内存不足");
         return -1;
     }
-    return lk_receive_packets(c, encoder, c->out->streams[c->audio_out_index], error_out);
+    av_freep(&out[0]);
+    av_freep(&out);
+
+    return lk_drain_audio_fifo(c, 0, error_out);
 }
 
-// 把重采样器里剩余的音频取出来编写。
+// 把重采样器里剩余的音频取出来写入 fifo，再编码。
 static int lk_flush_audio_resampler(lk_transcode *c, char **error_out) {
-    if (!c->audio_enc || !c->swr || !c->audio_frame) {
+    if (!c->audio_enc || !c->swr || !c->audio_fifo) {
         return 0;
     }
+    int frame_size = c->audio_enc->frame_size > 0 ? c->audio_enc->frame_size : 1024;
+    int channels = c->audio_enc->ch_layout.nb_channels;
     for (;;) {
-        int capacity = c->audio_capacity;
-        int got = swr_convert(c->swr, c->audio_frame->data, capacity, NULL, 0);
+        uint8_t **out = NULL;
+        int linesize = 0;
+        int ret = av_samples_alloc_array_and_samples(&out, &linesize, channels,
+                                                     frame_size,
+                                                     c->audio_enc->sample_fmt, 0);
+        if (ret < 0) {
+            lk_set_error(error_out, ret, "内存不足");
+            return -1;
+        }
+        int got = swr_convert(c->swr, out, frame_size, NULL, 0);
         if (got < 0) {
+            av_freep(&out[0]);
+            av_freep(&out);
             lk_set_error(error_out, got, "音频重采样失败");
             return -1;
         }
-        if (got == 0) {
-            return 0;
-        }
-        c->audio_frame->nb_samples = got;
-        c->audio_frame->pts = c->audio_samples;
-        c->audio_samples += got;
-        int ret = avcodec_send_frame(c->audio_enc, c->audio_frame);
-        if (ret < 0) {
-            lk_set_error(error_out, ret, "音频编码失败");
+        if (got > 0 && av_audio_fifo_write(c->audio_fifo, (void **)out, got) < 0) {
+            av_freep(&out[0]);
+            av_freep(&out);
+            lk_set_message(error_out, "内存不足");
             return -1;
         }
-        ret = lk_receive_packets(c, c->audio_enc,
-                                 c->out->streams[c->audio_out_index], error_out);
-        if (ret < 0) {
-            return ret;
+        av_freep(&out[0]);
+        av_freep(&out);
+        if (got <= 0) {
+            break;
         }
     }
+    return lk_drain_audio_fifo(c, 1, error_out);
 }
 
 static int lk_flush_decoders(lk_transcode *c, char **error_out) {
@@ -497,6 +590,8 @@ static void lk_transcode_free(lk_transcode *c) {
     av_frame_free(&c->decoded);
     av_frame_free(&c->converted);
     av_frame_free(&c->audio_frame);
+    av_audio_fifo_free(c->audio_fifo);
+    c->audio_fifo = NULL;
     avcodec_free_context(&c->video_dec);
     avcodec_free_context(&c->video_enc);
     avcodec_free_context(&c->audio_dec);
@@ -512,10 +607,10 @@ static void lk_transcode_free(lk_transcode *c) {
     }
 }
 
-int lk_transcode_to_mp4(const char *input, const char *output,
-                        double max_seconds,
-                        lk_progress_callback progress, void *progress_opaque,
-                        char **error_out) {
+int lk_transcode_segment_to_mp4(const char *input, const char *output,
+                                double start_seconds, double duration_seconds,
+                                lk_progress_callback progress, void *progress_opaque,
+                                char **error_out) {
     if (error_out) {
         *error_out = NULL;
     }
@@ -524,7 +619,8 @@ int lk_transcode_to_mp4(const char *input, const char *output,
     memset(&c, 0, sizeof(c));
     c.video_index = -1;
     c.audio_index = -1;
-    c.max_seconds = max_seconds;
+    c.start_seconds = start_seconds > 0 ? start_seconds : 0;
+    c.end_seconds = duration_seconds > 0 ? c.start_seconds + duration_seconds : 0;
     c.progress = progress;
     c.progress_opaque = progress_opaque;
     int result = -1;
@@ -539,6 +635,12 @@ int lk_transcode_to_mp4(const char *input, const char *output,
     if (ret < 0) {
         lk_set_error(error_out, ret, "无法读取视频信息");
         goto cleanup;
+    }
+
+    // 跳到目标时间附近的关键帧，后面的帧按时间过滤。
+    if (c.start_seconds > 0.001) {
+        int64_t target = (int64_t)(c.start_seconds * AV_TIME_BASE);
+        avformat_seek_file(c.in, -1, INT64_MIN, target, INT64_MAX, 0);
     }
 
     for (unsigned i = 0; i < c.in->nb_streams; i++) {
@@ -591,8 +693,6 @@ int lk_transcode_to_mp4(const char *input, const char *output,
         goto cleanup;
     }
 
-    AVStream *video_source = c.in->streams[c.video_index];
-
     while (!c.stopped && av_read_frame(c.in, c.packet) >= 0) {
         int index = c.packet->stream_index;
         if (index == c.video_index) {
@@ -602,13 +702,7 @@ int lk_transcode_to_mp4(const char *input, const char *output,
                 continue;  // 个别坏包不影响整体预览。
             }
             while (avcodec_receive_frame(c.video_dec, c.decoded) == 0) {
-                if (c.max_seconds > 0 && c.decoded->pts != AV_NOPTS_VALUE) {
-                    double seconds = c.decoded->pts * av_q2d(video_source->time_base);
-                    if (seconds > c.max_seconds) {
-                        c.stopped = 1;
-                    }
-                }
-                if (!c.stopped && lk_process_video_frame(&c, c.decoded, error_out) < 0) {
+                if (lk_process_video_frame(&c, c.decoded, error_out) < 0) {
                     av_frame_unref(c.decoded);
                     goto cleanup;
                 }
@@ -624,7 +718,7 @@ int lk_transcode_to_mp4(const char *input, const char *output,
                 continue;
             }
             while (avcodec_receive_frame(c.audio_dec, c.decoded) == 0) {
-                if (!c.stopped && lk_process_audio_frame(&c, c.decoded, error_out) < 0) {
+                if (lk_process_audio_frame(&c, c.decoded, error_out) < 0) {
                     av_frame_unref(c.decoded);
                     goto cleanup;
                 }

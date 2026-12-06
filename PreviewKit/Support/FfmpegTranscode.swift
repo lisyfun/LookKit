@@ -13,24 +13,31 @@ private func lookkitTranscodeProgress(_ seconds: Double, _ opaque: UnsafeMutable
     Unmanaged<TranscodeProgressBox>.fromOpaque(opaque).takeUnretainedValue().handler(seconds)
 }
 
-/// 兜底转码：把 AVFoundation 解不了的编码解码后重新编码为 H.264 + AAC 的 MP4。
+/// 兜底转码：把 AVFoundation 解不了的编码解码后重新编码为 H.264 + AAC。
+/// 按固定时长切成独立的小 MP4，转好一段就能播一段。
 enum FfmpegTranscode {
 
-    /// 只转前 2 分钟，保证预览能尽快出来，也避免长时间占用 CPU。
+    /// 只转前 2 分钟，避免长时间占用 CPU 和临时空间。
     static let maxSeconds: Double = 120
+
+    /// 每个分片的时长（秒）。
+    static let segmentSeconds: Double = 2.0
 
     struct Failure: Error {
         let message: String
     }
 
-    /// - Parameter onProgress: 已转码到的源时间（秒），在后台线程调用。
-    static func makePlayableCopy(
+    /// 把源文件从 `start` 开始、时长 `duration` 的一段转成独立 MP4。
+    /// - Parameter onProgress: 已处理的源时间（秒），在后台线程调用。
+    static func makeSegment(
         of url: URL,
         in directory: URL,
+        start: Double,
+        duration: Double,
         onProgress: ((Double) -> Void)? = nil
     ) throws -> URL {
         let output = directory
-            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent(String(format: "seg-%08.2f", start))
             .appendingPathExtension("mp4")
 
         let box = onProgress.map(TranscodeProgressBox.init)
@@ -46,10 +53,11 @@ enum FfmpegTranscode {
             guard let inputPath else { return -1 }
             return output.withUnsafeFileSystemRepresentation { outputPath in
                 guard let outputPath else { return -1 }
-                return lk_transcode_to_mp4(
+                return lk_transcode_segment_to_mp4(
                     inputPath,
                     outputPath,
-                    maxSeconds,
+                    start,
+                    duration,
                     callback,
                     opaque,
                     &errorPointer

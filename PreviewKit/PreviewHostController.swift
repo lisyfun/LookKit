@@ -88,8 +88,9 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         "7z", "rar", "xz", "bz2", "zst", "iso", "cpio", "lzma", "lz4"
     ]
 
+    /// 只处理系统不认识的常见格式；MP4/MOV 等交给系统自带预览。
     private static let videoExtensions: Set<String> = [
-        "mkv", "webm", "wmv", "flv", "avi", "mpg", "mpeg", "m2ts", "rm", "rmvb", "asf", "ogv"
+        "mkv", "webm", "avi"
     ]
 
     private static let markdownExtensions: Set<String> = [

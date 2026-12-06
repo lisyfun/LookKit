@@ -34,15 +34,7 @@
 			<array>
 				<string>org.matroska.mkv</string>
 				<string>org.webmproject.webm</string>
-				<string>com.microsoft.windows-media-wmv</string>
-				<string>com.microsoft.advanced-systems-format</string>
-				<string>com.adobe.flash.video</string>
-				<string>com.real.realmedia</string>
-				<string>com.real.realmedia-vbr</string>
-				<string>com.real.rmvb</string>
 				<string>public.avi</string>
-				<string>public.mpeg</string>
-				<string>public.mpeg-2-transport-stream</string>
 			</array>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
