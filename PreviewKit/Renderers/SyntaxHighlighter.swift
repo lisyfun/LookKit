@@ -3,7 +3,7 @@ import AppKit
 enum SyntaxHighlighter {
 
     static func highlight(_ code: String, language: SyntaxLanguage) -> NSAttributedString {
-        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2.5
 

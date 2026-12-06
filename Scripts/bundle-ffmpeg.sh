@@ -21,8 +21,6 @@ if [ ! -f "$BIN" ]; then
 fi
 
 DEST="$FRAMEWORK_ROOT/Frameworks"
-rm -rf "$DEST"
-mkdir -p "$DEST"
 
 # ---------- 收集 /opt/homebrew 依赖闭包 ----------
 typeset -A SEEN
@@ -57,6 +55,9 @@ if (( ${#LIBS} == 0 )); then
   echo "框架没有 Homebrew 依赖，跳过。"
   exit 0
 fi
+
+rm -rf "$DEST"
+mkdir -p "$DEST"
 
 # ---------- 复制 ----------
 for lib in "${LIBS[@]}"; do

@@ -41,6 +41,10 @@ rm -rf /Applications/LookKit.app
 ditto "$APP" /Applications/LookKit.app
 xattr -dr com.apple.quarantine /Applications/LookKit.app 2>/dev/null || true
 
+# 注册扩展声明的文件类型（gradle / properties / sql 等），否则 Quick Look 拿不到这些 UTI。
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+"$LSREGISTER" -f /Applications/LookKit.app >/dev/null 2>&1 || true
+
 echo "==> 启动一次以注册扩展"
 open /Applications/LookKit.app
 

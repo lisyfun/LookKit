@@ -4,7 +4,7 @@ import AppKit
 /// Quick Look 扩展里 WebKit 的 WebContent 进程起不来，所有格式都用 AppKit 画。
 enum MarkdownTextRenderer {
 
-    private static let bodySize: CGFloat = 13.5
+    private static let bodySize: CGFloat = 13
     private static let codeSize: CGFloat = 12
 
     static func render(_ markdown: String, baseURL: URL? = nil) -> NSAttributedString {

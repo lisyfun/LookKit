@@ -109,7 +109,8 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         "cmake", "mk", "make", "gradle", "dockerfile", "tf", "hcl", "nix",
         "tex", "bib", "lhs", "ex", "exs", "erl", "hrl", "hs",
         "clj", "cljs", "edn", "vim", "asm", "s", "v", "sv", "vhd", "vhdl",
-        "ps1", "psm1", "bat", "cmd", "ini", "conf", "cfg", "properties"
+        "ps1", "psm1", "bat", "cmd", "ini", "conf", "cfg", "properties",
+        "log", "csv", "tsv", "env"
     ]
 
     private func resolveRoute(for url: URL) throws -> PreviewRoute {

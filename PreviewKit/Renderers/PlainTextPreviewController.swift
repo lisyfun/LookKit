@@ -42,6 +42,7 @@ class TextPreviewController: NSViewController, PreviewContentController {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticLinkDetectionEnabled = false
         textView.textContainerInset = NSSize(width: 22, height: 20)
+        textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]

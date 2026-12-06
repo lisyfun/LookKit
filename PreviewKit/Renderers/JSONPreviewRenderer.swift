@@ -5,7 +5,7 @@ import AppKit
 /// 逐条正则着色对几十万个字符串也会呈平方级变慢。
 enum JSONPreviewRenderer {
 
-    private static let fontSize: CGFloat = 12.5
+    private static let fontSize: CGFloat = 13
 
     private static let trueUnits: [unichar] = [0x74, 0x72, 0x75, 0x65]      // true
     private static let falseUnits: [unichar] = [0x66, 0x61, 0x6C, 0x73, 0x65] // false
@@ -113,7 +113,7 @@ enum JSONPreviewRenderer {
     private static func highlighted(_ text: String) -> NSAttributedString {
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
+        paragraph.lineSpacing = 2.5
 
         let result = NSMutableAttributedString(
             string: text,

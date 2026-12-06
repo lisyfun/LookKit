@@ -59,6 +59,18 @@
 				<string>public.diff</string>
 				<string>public.patch-file</string>
 				<string>public.make-source</string>
+				<string>org.iso.sql</string>
+				<string>public.comma-separated-values-text</string>
+				<string>public.tab-separated-values-text</string>
+				<string>com.apple.log</string>
+				<string>public.log</string>
+				<string>com.microsoft.ini</string>
+				<string>com.apple.property-list</string>
+				<string>dev.lookkit.source.gradle</string>
+				<string>dev.lookkit.source.properties</string>
+				<string>dev.lookkit.source.graphql</string>
+				<string>dev.lookkit.source.env</string>
+				<string>dev.lookkit.source.conf</string>
 			</array>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
@@ -68,5 +80,94 @@
 	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT</string>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.lookkit.source.gradle</string>
+			<key>UTTypeDescription</key>
+			<string>Gradle 构建脚本</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.source-code</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gradle</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.lookkit.source.properties</string>
+			<key>UTTypeDescription</key>
+			<string>Java Properties</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.source-code</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>properties</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.lookkit.source.graphql</string>
+			<key>UTTypeDescription</key>
+			<string>GraphQL</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.source-code</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>graphql</string>
+					<string>gql</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.lookkit.source.env</string>
+			<key>UTTypeDescription</key>
+			<string>Environment File</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.source-code</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>env</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.lookkit.source.conf</string>
+			<key>UTTypeDescription</key>
+			<string>配置文件</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.source-code</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>conf</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>
