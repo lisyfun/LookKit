@@ -71,7 +71,7 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 
 - 最低系统：macOS 15.6。
 - 使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），适合本机开发；分发前需要换成 Developer ID 或 App Store 签名。
-- Markdown 渲染器是内置的轻量实现，不依赖第三方包；生产版建议换成 markdown-it / swift-markdown + highlight.js。
+- Markdown 渲染器是内置的轻量实现，直接生成 `NSAttributedString` 交给 `NSTextView`，不依赖第三方包。**没有用 WKWebView**：Quick Look 扩展沙盒里 WebKit 的 GPU / WebContent 进程会被系统终止，页面加载后是空白。支持标题、段落、列表、任务列表、引用、代码块、表格、分割线和常见行内语法。
 - `.txt` 这类系统自带预览的格式，macOS 可能优先使用内置预览而不是第三方扩展；`.md`、源码文件和文件夹会走本扩展（Debug 构建可通过扩展容器里的 `lookkit-last-preview.txt` 确认）。
 - 压缩包以文件树展示，目录节点汇总子项数量与大小，可展开 / 折叠；文件较多时默认折叠，避免一次性展开卡顿。ZIP / TAR 由内置实现读取，gzip 通过系统自带的 zlib（`-lz`）解压，其余格式走 macOS 自带的 libarchive（与 `bsdtar` 同源）。libarchive 拿不到逐条压缩后大小，这类格式「压缩后」列显示为 `—`。
 - gzip 解压上限为 256 MB，超过会提示文件过大，避免预览扩展占用过多内存。

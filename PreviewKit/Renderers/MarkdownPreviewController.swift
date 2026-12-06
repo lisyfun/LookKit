@@ -1,25 +1,38 @@
 import AppKit
-import WebKit
 
+/// Markdown 预览：用 NSTextView 直接渲染 NSAttributedString。
+/// 不用 WKWebView —— Quick Look 扩展沙盒里 WebKit 的 GPU / WebContent 进程会被终止，
+/// 页面加载后是空白。
 final class MarkdownPreviewController: NSViewController, PreviewContentController {
 
-    private let webView: WKWebView
-
-    override init(nibName nibNameOrNil: NSNib.Name?, bundle nibBundleOrNil: Bundle?) {
-        let configuration = WKWebViewConfiguration()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        webView = WKWebView(frame: .zero, configuration: configuration)
-        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
+    private let scrollView = NSScrollView()
+    private let textView = NSTextView()
 
     override func loadView() {
-        webView.underPageBackgroundColor = .windowBackgroundColor
-        webView.allowsMagnification = true
-        view = webView
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = true
+        textView.drawsBackground = true
+        textView.backgroundColor = .textBackgroundColor
+        textView.textContainerInset = NSSize(width: 28, height: 26)
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.autoresizingMask = [.width]
+
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+        scrollView.autohidesScrollers = true
+
+        view = scrollView
     }
 
     func prepare(url: URL) throws {
@@ -28,7 +41,8 @@ final class MarkdownPreviewController: NSViewController, PreviewContentControlle
             throw PreviewError.unreadable(url.lastPathComponent)
         }
         let text = decodeText(data)
-        let html = MarkdownRenderer.html(from: text, title: url.lastPathComponent)
-        webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+        let attributed = MarkdownTextRenderer.render(text, baseURL: url.deletingLastPathComponent())
+        textView.textStorage?.setAttributedString(attributed)
+        textView.scrollRangeToVisible(NSRange(location: 0, length: 0))
     }
 }
