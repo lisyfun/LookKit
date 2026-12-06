@@ -76,8 +76,10 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 - 压缩包以文件树展示，目录节点汇总子项数量与大小，可展开 / 折叠；文件较多时默认折叠，避免一次性展开卡顿。ZIP / TAR 由内置实现读取，gzip 通过系统自带的 zlib（`-lz`）解压，其余格式走 macOS 自带的 libarchive（与 `bsdtar` 同源）。libarchive 拿不到逐条压缩后大小，这类格式「压缩后」列显示为 `—`。
 - gzip 解压上限为 256 MB，超过会提示文件过大，避免预览扩展占用过多内存。
 - 加密压缩包不会解密：libarchive 读不到条目时会提示无法预览。
-- 视频预览：macOS 自带 Quick Look 已经接管 AVFoundation 能解码的 MP4/MOV，第三方扩展无法抢占，也不应抢占；本扩展只处理 `.mkv` / `.webm` / `.avi` / `.wmv` / `.flv` 等系统不认的格式。过程是「先用 AVFoundation 试播，不行就用内嵌的 libavformat 无损转封装成 MP4（`+faststart`，最多 10 分钟内容）再播放」，不做转码，所以速度和 CPU 开销都很低。
-- 转封装不解码画面，所以如果文件里的编码 AVFoundation 也不支持（例如某些 VP9 / AV1 变体），会提示「系统仍无法解码」。需要完整兼容就得再加解码/转码管线，体积会大很多，留待后续。
+- 视频预览：macOS 自带 Quick Look 已经接管 AVFoundation 能解码的 MP4/MOV，第三方扩展无法抢占，也不应抢占；本扩展只处理 `.mkv` / `.webm` / `.avi` / `.wmv` / `.flv` 等系统不认的格式。流程分两级：
+  1. **无损转封装**：用内嵌的 libavformat 把视频流直接装进 MP4（`+faststart`，最多 10 分钟），H.264 / HEVC / MPEG-4 这类 AVFoundation 能解的编码走这一级，速度快、几乎不占 CPU。
+  2. **转码兜底**：转封装失败或结果仍不可播时（VP9、WMV、FLV、RealVideo 等），解码后重新编码为 H.264 + AAC 再播放，优先用 VideoToolbox 硬件编码，最多转前 2 分钟。
+- 转码是有损且有时间上限的，超长视频只能预览前 2 分钟；如果只想快速看一眼前几秒，这个策略比完整转码更合适。
 - Quick Look 扩展受 App Sandbox 限制，**不能 `exec` 任何外部或内置的辅助二进制**（`ffmpeg` CLI 即使拷进 appex 也返回 `isExecutableFile == false`），所以 ffmpeg 必须以动态库形式链接进共享框架；这也是 `Scripts/bundle-ffmpeg.sh` 存在的原因。
 - 内嵌的 ffmpeg 动态库来自 Homebrew，本机是 ffmpeg 9.1（针对 macOS 27 构建）。工程 deployment target 是 macOS 15.6，在更低系统上运行时这些 .dylib 可能无法加载，届时需要用对应系统构建的 ffmpeg 重新打包。
 - 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md` / `.mkv`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。

@@ -11,7 +11,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("LookKit 快速查看")
                         .font(.title2.bold())
-                    Text("Markdown · 代码 · 纯文本 · 文件夹")
+                    Text("Markdown · 代码 · 压缩包 · 视频")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

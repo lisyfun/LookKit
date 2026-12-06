@@ -70,6 +70,7 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
             let playable = (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
             if playable {
                 await MainActor.run {
+                    self?.debugOutcome("direct")
                     self?.startPlayback(url)
                     self?.finish(nil, completion: completion)
                 }
@@ -80,31 +81,76 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                 .appendingPathComponent("LookKitVideo", isDirectory: true)
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
+            // 第一步：无损转封装。能装进 MP4 的编码（H.264/HEVC/MPEG-4）到这里就结束了。
+            var remuxed: URL?
             do {
                 let output = try FfmpegRemux.makePlayableCopy(of: url, in: directory)
-                let outputPlayable = (try? await AVURLAsset(url: output).load(.isPlayable)) ?? false
+                if await Self.isPlayable(output) {
+                    await MainActor.run {
+                        self?.outputURL = output
+                        self?.debugOutcome("remux")
+                        self?.startPlayback(output)
+                        self?.finish(nil, completion: completion)
+                    }
+                    return
+                }
+                remuxed = output
+            } catch {
+                // 容器装不下这种编码（WMV/FLV 等），直接走转码。
+            }
+            if let remuxed {
+                try? FileManager.default.removeItem(at: remuxed)
+            }
+
+            // 第二步：解码后重新编码为 H.264 + AAC。
+            await MainActor.run {
+                self?.showStatus("正在用 ffmpeg 转码（只预览前 \(Int(FfmpegTranscode.maxSeconds)) 秒）…\n\(url.lastPathComponent)")
+            }
+            do {
+                let output = try FfmpegTranscode.makePlayableCopy(of: url, in: directory)
+                let outputPlayable = await Self.isPlayable(output)
 
                 await MainActor.run {
                     self?.outputURL = output
                     if outputPlayable {
+                        self?.debugOutcome("transcode")
                         self?.startPlayback(output)
                         self?.finish(nil, completion: completion)
                     } else {
-                        self?.showMessage(
-                            "已用 ffmpeg 转封装成功，但系统仍无法解码其中的编码格式。\n可以试试系统中的其他播放器。"
-                        )
+                        self?.debugOutcome("transcode-unplayable")
+                        self?.showMessage("已用 ffmpeg 转码，但系统仍无法播放这段视频。")
                         self?.finish(nil, completion: completion)
                     }
                 }
             } catch {
-                let message = (error as? FfmpegRemux.Failure)?.message ?? error.localizedDescription
+                let message = (error as? FfmpegTranscode.Failure)?.message ?? error.localizedDescription
                 await MainActor.run {
+                    self?.debugOutcome("failed: \(message)")
                     self?.showMessage("无法用 ffmpeg 处理此视频\n\(message)")
                     self?.finish(nil, completion: completion)
                 }
             }
         }
     }
+
+    private static func isPlayable(_ url: URL) async -> Bool {
+        (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
+    }
+
+    #if DEBUG
+    /// 调试用：记录视频预览走了哪条路径，便于确认转封装是否真的生效。
+    private func debugOutcome(_ outcome: String) {
+        guard let directory = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else { return }
+        try? outcome.write(
+            to: directory.appendingPathComponent("lookkit-video-outcome.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+    }
+    #endif
 
     // MARK: - 播放
 
