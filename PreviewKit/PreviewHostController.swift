@@ -88,9 +88,9 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         "7z", "rar", "xz", "bz2", "zst", "iso", "cpio", "lzma", "lz4"
     ]
 
-    /// 只处理系统不认识的常见格式；MP4/MOV 等交给系统自带预览。
+    /// 只处理系统不认识的常见格式。AVFoundation / 系统预览能接管的 MP4、MOV、MKV、WebM 都交给系统。
     private static let videoExtensions: Set<String> = [
-        "mkv", "webm", "avi"
+        "avi"
     ]
 
     private static let markdownExtensions: Set<String> = [
@@ -121,7 +121,7 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         let ext = url.pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
 
-        if Self.videoExtensions.contains(ext) || conforms(type, to: "public.movie") {
+        if Self.videoExtensions.contains(ext) || conforms(type, to: "public.avi") {
             return try checked(.video)
         }
         if Self.archiveExtensions.contains(ext)

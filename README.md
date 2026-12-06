@@ -10,7 +10,7 @@
 - JSON（自动缩进美化 + 键 / 值 / 数字 / 字面量着色）
 - 文件夹（名称 / 大小 / 修改时间列表）
 - 压缩包（文件树，目录可展开，显示原始大小 / 压缩后大小 / 时间）：ZIP / TAR / GZIP / TAR.GZ / TGZ / ZIP.GZ / 7Z / RAR / XZ / BZ2 / ZSTD / ISO / CPIO
-- 常见冷门视频（MKV / WebM / AVI）：内置 libavformat 转封装或转码成 MP4 后播放
+- 常见冷门视频（AVI）：内置 libavformat 转封装或转码成 MP4 后播放
 
 ## 结构
 
@@ -24,7 +24,7 @@ LookKit.app
     ├── MarkdownPreview.appex            Markdown / 代码 / 纯文本
     ├── FolderPreview.appex              文件夹
     ├── ArchivePreview.appex             压缩包（含 7z / RAR）
-    └── VideoPreview.appex               常见视频（MKV / WebM / AVI）
+    └── VideoPreview.appex               常见视频（AVI）
 ```
 
 - `PreviewKit/PreviewHostController.swift`：所有扩展共用的入口，负责 `QLPreviewingController` 与路由。
@@ -84,13 +84,13 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 - 压缩包以文件树展示，目录节点汇总子项数量与大小，可展开 / 折叠；文件较多时默认折叠，避免一次性展开卡顿。ZIP / TAR 由内置实现读取，gzip 通过系统自带的 zlib（`-lz`）解压，其余格式走 macOS 自带的 libarchive（与 `bsdtar` 同源）。libarchive 拿不到逐条压缩后大小，这类格式「压缩后」列显示为 `—`。
 - gzip 解压上限为 256 MB，超过会提示文件过大，避免预览扩展占用过多内存。
 - 加密压缩包不会解密：libarchive 读不到条目时会提示无法预览。
-- 视频预览：macOS 自带 Quick Look 已经接管 AVFoundation 能解码的 MP4/MOV，第三方扩展无法抢占，也不应抢占；本扩展只处理常见的系统不认的格式 `.mkv` / `.webm` / `.avi`。流程分三级：
-  1. **直接播放**：AVFoundation 能读的（少数 MKV 里的 H.264/AAC）直接播。
+- 视频预览：系统 Quick Look 已经接管了 AVFoundation 能解码的 MP4 / MOV，以及新系统里能直接预览的 MKV / WebM；第三方扩展无法抢占，也不应抢占。本扩展只处理 `.avi`。流程分三级：
+  1. **直接播放**：AVFoundation 能读的 AVI 直接播。
   2. **无损转封装**：用内嵌的 libavformat 把视频流直接装进 MP4（`+faststart`，最多 10 分钟），H.264 / HEVC / MPEG-4 这类 AVFoundation 能解的编码走这一级，速度快、几乎不占 CPU。
-  3. **分片转码**：转封装失败或结果仍不可播时（VP9、AV1、Xvid 等），解码后重新编码为 H.264 + AAC，按 2 秒切段，**转好一段就播一段**，边转边播；优先用 VideoToolbox 硬件编码。
+  3. **分片转码**：转封装失败或结果仍不可播时（Xvid 等），解码后重新编码为 H.264 + AAC，按 2 秒切段，**转好一段就播一段**，边转边播；优先用 VideoToolbox 硬件编码。
 - 转码是有损的，只处理前 2 分钟；分片播放可以让你在 1～2 秒内开始看，而不是等整个视频转完。
-- 转码阶段的进度条是按整段视频时长画的（时长用 libavformat 直接读容器，AVFoundation 对 MKV / WebM / AVI 常常给不出 duration）；这时拖动只能跳到已经转好的部分，全部分片转完后会自动换成完整时间轴，播放位置保持不变。
+- 转码阶段的进度条是按整段视频时长画的（时长用 libavformat 直接读容器，AVFoundation 对 AVI 常常给不出 duration）；这时拖动只能跳到已经转好的部分，全部分片转完后会自动换成完整时间轴，播放位置保持不变。
 - Quick Look 扩展受 App Sandbox 限制，**不能 `exec` 任何外部或内置的辅助二进制**（`ffmpeg` CLI 即使拷进 appex 也返回 `isExecutableFile == false`），所以 ffmpeg 必须以动态库形式链接进共享框架；这也是 `Scripts/bundle-ffmpeg.sh` 存在的原因。
 - 内嵌的 ffmpeg 动态库来自 Homebrew，本机是 ffmpeg 9.1（针对 macOS 27 构建）。工程 deployment target 是 macOS 15.6，在更低系统上运行时这些 .dylib 可能无法加载，届时需要用对应系统构建的 ffmpeg 重新打包。
-- 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md` / `.mkv`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。
+- 同一 UTI 同时被多个扩展声明时（例如其他预览工具也声明了 `.md`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。
 - 许可证：MIT。

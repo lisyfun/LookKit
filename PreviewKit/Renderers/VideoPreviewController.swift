@@ -2,7 +2,7 @@ import AVFoundation
 import AVKit
 import AppKit
 
-/// 常见冷门视频（MKV / WebM / AVI）的预览。
+/// 常见冷门视频（AVI）的预览。
 /// 先用 AVFoundation 直接播放；不行就用内置的 libavformat 无损转封装成 MP4，
 /// 再交给 AVPlayerView 播放。不解码画面，所以不依赖外部 ffmpeg 进程。
 final class VideoPreviewController: NSViewController, DeferredPreviewContentController {

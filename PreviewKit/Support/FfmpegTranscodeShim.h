@@ -18,7 +18,7 @@ int lk_transcode_segment_to_mp4(const char *input, const char *output,
 void lk_transcode_free_error(char *error);
 
 /// 用 libavformat 读取媒体总时长（秒），读不到返回 0。
-/// AVFoundation 对 MKV / WebM / AVI 经常给不出 duration，进度条需要这个值。
+/// AVFoundation 对 AVI 等容器经常给不出 duration，进度条需要这个值。
 double lk_probe_duration_seconds(const char *path);
 
 #endif

@@ -1,4 +1,4 @@
-// 用 libavformat 做无重编码的容器转换：MKV/AVI/WebM 等 -> MP4。
+// 用 libavformat 做无重编码的容器转换：AVI 等 -> MP4。
 // 依赖 Homebrew 的 ffmpeg 头文件与动态库，构建时链接，安装时把动态库打进框架。
 
 #include "FfmpegRemuxShim.h"

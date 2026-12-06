@@ -32,8 +32,6 @@
 			<false/>
 			<key>QLSupportedContentTypes</key>
 			<array>
-				<string>org.matroska.mkv</string>
-				<string>org.webmproject.webm</string>
 				<string>public.avi</string>
 			</array>
 		</dict>

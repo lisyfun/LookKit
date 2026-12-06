@@ -28,7 +28,7 @@ enum FfmpegTranscode {
     }
 
     /// 用 libavformat 读取视频总时长；读不到返回 0。
-    /// AVFoundation 对 MKV / WebM / AVI 常常给不出 duration。
+    /// AVFoundation 对 AVI 等容器常常给不出 duration。
     static func probeDuration(of url: URL) -> Double {
         url.withUnsafeFileSystemRepresentation { path in
             guard let path else { return 0 }
