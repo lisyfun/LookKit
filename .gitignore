@@ -1,0 +1,16 @@
+# XcodeGen 生成物
+/LookKit.xcodeproj/
+
+# 构建产物
+build/
+DerivedData/
+*.xcresult
+
+# Xcode 用户数据
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+
+# macOS
+.DS_Store
