@@ -45,6 +45,9 @@ targets:
       - target: FolderPreview
         embed: true
         codeSign: true
+      - target: ArchivePreview
+        embed: true
+        codeSign: true
 
   LookKitPreviewKit:
     type: framework
@@ -93,6 +96,25 @@ targets:
         PRODUCT_NAME: FolderPreview
         INFOPLIST_FILE: Extensions/FolderPreview/Info.plist
         CODE_SIGN_ENTITLEMENTS: Extensions/FolderPreview/FolderPreview.entitlements
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/../../../../Frameworks"
+    dependencies:
+      - target: LookKitPreviewKit
+        embed: false
+        link: true
+
+  ArchivePreview:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extensions/ArchivePreview
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lookkit.LookKit.ArchivePreview
+        PRODUCT_NAME: ArchivePreview
+        INFOPLIST_FILE: Extensions/ArchivePreview/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extensions/ArchivePreview/ArchivePreview.entitlements
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../../../../Frameworks"

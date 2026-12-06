@@ -43,6 +43,7 @@ done
 
 pluginkit -e use -i dev.lookkit.LookKit.MarkdownPreview 2>/dev/null || true
 pluginkit -e use -i dev.lookkit.LookKit.FolderPreview 2>/dev/null || true
+pluginkit -e use -i dev.lookkit.LookKit.ArchivePreview 2>/dev/null || true
 
 echo
 echo "==> 已注册的 LookKit 扩展"

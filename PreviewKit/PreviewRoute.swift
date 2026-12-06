@@ -6,4 +6,5 @@ public enum PreviewRoute: String, CaseIterable, Sendable {
     case sourceCode
     case plainText
     case folder
+    case archive
 }

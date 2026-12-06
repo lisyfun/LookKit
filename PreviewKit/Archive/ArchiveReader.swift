@@ -1,0 +1,102 @@
+import Foundation
+
+struct ArchiveEntry {
+    enum Kind {
+        case file
+        case directory
+        case symlink
+    }
+
+    let path: String
+    let kind: Kind
+    let uncompressedSize: Int64
+    let compressedSize: Int64?
+    let modified: Date?
+
+    var isDirectory: Bool { kind == .directory }
+}
+
+enum ArchiveReader {
+
+    static let maxEntries = 20_000
+
+    struct Result {
+        let format: String
+        let entries: [ArchiveEntry]
+        let truncated: Bool
+    }
+
+    static func read(url: URL) throws -> Result {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        } catch {
+            throw PreviewError.unreadable(url.lastPathComponent)
+        }
+
+        guard data.count >= 4 else {
+            throw PreviewError.unsupportedType(url.pathExtension)
+        }
+
+        // ZIP: local file header / empty archive / spanned marker
+        if data[0] == 0x50, data[1] == 0x4B,
+           data[2] == 0x03 || data[2] == 0x05 || data[2] == 0x07 {
+            let entries = try ZipArchiveReader.entries(in: data)
+            return Result(format: "ZIP", entries: entries, truncated: entries.count >= maxEntries)
+        }
+
+        // gzip：本版本只识别，不展开
+        if data[0] == 0x1F, data[1] == 0x8B {
+            throw PreviewError.unsupportedType("gz")
+        }
+
+        if TarArchiveReader.looksLikeTar(data) {
+            let entries = try TarArchiveReader.entries(in: data)
+            return Result(format: "TAR", entries: entries, truncated: entries.count >= maxEntries)
+        }
+
+        throw PreviewError.unsupportedType(url.pathExtension)
+    }
+}
+
+// MARK: - Binary helpers
+
+enum ArchiveBytes {
+
+    static func u16(_ data: Data, _ offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= data.count else { return nil }
+        return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+
+    static func u32(_ data: Data, _ offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= data.count else { return nil }
+        var value: UInt32 = 0
+        for index in 0..<4 {
+            value |= UInt32(data[offset + index]) << (8 * index)
+        }
+        return value
+    }
+
+    static func u64(_ data: Data, _ offset: Int) -> UInt64? {
+        guard offset >= 0, offset + 8 <= data.count else { return nil }
+        var value: UInt64 = 0
+        for index in 0..<8 {
+            value |= UInt64(data[offset + index]) << (8 * index)
+        }
+        return value
+    }
+
+    static func cString(_ data: Data, _ range: Range<Int>) -> String {
+        guard range.lowerBound >= 0, range.upperBound <= data.count else { return "" }
+        let slice = data[range]
+        let bytes = slice.prefix { $0 != 0 }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    static func sanitize(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+    }
+}

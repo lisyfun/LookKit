@@ -72,6 +72,8 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
 
     // MARK: - Routing
 
+    private static let archiveExtensions: Set<String> = ["zip", "tar"]
+
     private static let markdownExtensions: Set<String> = [
         "md", "markdown", "mdown", "mkd", "mkdn", "mdx"
     ]
@@ -99,6 +101,11 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         let ext = url.pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
 
+        if Self.archiveExtensions.contains(ext)
+            || conforms(type, to: "public.zip-archive")
+            || conforms(type, to: "public.tar-archive") {
+            return try checked(.archive)
+        }
         if Self.markdownExtensions.contains(ext) || conforms(type, to: "public.markdown") {
             return try checked(.markdown)
         }
@@ -133,6 +140,8 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
             return TextPreviewController()
         case .folder:
             return FolderPreviewController()
+        case .archive:
+            return ArchivePreviewController()
         }
     }
 

@@ -7,6 +7,7 @@
 - Markdown（`.md` / `.markdown` / `.mdx`）
 - 源码与纯文本（常见语言，带轻量语法高亮）
 - 文件夹（名称 / 大小 / 修改时间列表）
+- 压缩包（ZIP / TAR，列出条目、原始大小、压缩后大小）
 
 ## 结构
 
@@ -16,7 +17,8 @@ LookKit.app
 ├── Contents/Frameworks/LookKitPreviewKit.framework
 └── Contents/PlugIns/
     ├── MarkdownPreview.appex            Markdown / 代码 / 纯文本
-    └── FolderPreview.appex              文件夹
+    ├── FolderPreview.appex              文件夹
+    └── ArchivePreview.appex             ZIP / TAR 压缩包
 ```
 
 - `PreviewKit/PreviewHostController.swift`：所有扩展共用的入口，负责 `QLPreviewingController` 与路由。
@@ -65,5 +67,6 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 - 使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），适合本机开发；分发前需要换成 Developer ID 或 App Store 签名。
 - Markdown 渲染器是内置的轻量实现，不依赖第三方包；生产版建议换成 markdown-it / swift-markdown + highlight.js。
 - `.txt` 这类系统自带预览的格式，macOS 可能优先使用内置预览而不是第三方扩展；`.md`、源码文件和文件夹会走本扩展（Debug 构建可通过扩展容器里的 `lookkit-last-preview.txt` 确认）。
+- 压缩包目前支持 ZIP 和 TAR；`.tar.gz` / `.tgz` / 7z / RAR 暂不支持（gzip 解压需要额外的 C 依赖，后续再加）。
 - 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。
 - 许可证：MIT。
