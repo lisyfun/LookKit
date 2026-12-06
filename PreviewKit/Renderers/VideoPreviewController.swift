@@ -10,12 +10,13 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
     private let playerView = AVPlayerView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
+    private let progressBar = NSProgressIndicator()
     private let statusStack = NSStackView()
 
     private var player: AVPlayer?
     private var endObserver: NSObjectProtocol?
     private var outputURL: URL?
-    private var finished = false
+    private var sourceURL: URL?
 
     override func loadView() {
         let container = NSView()
@@ -26,11 +27,22 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         playerView.videoGravity = .resizeAspect
         playerView.allowsPictureInPicturePlayback = false
         playerView.updatesNowPlayingInfoCenter = false
+        playerView.isHidden = true
         container.addSubview(playerView)
 
         spinner.style = .spinning
         spinner.controlSize = .regular
         spinner.isDisplayedWhenStopped = false
+
+        progressBar.style = .bar
+        progressBar.isIndeterminate = false
+        progressBar.minValue = 0
+        progressBar.maxValue = 1
+        progressBar.doubleValue = 0
+        progressBar.controlSize = .small
+        progressBar.isHidden = true
+        progressBar.translatesAutoresizingMaskIntoConstraints = false
+        progressBar.widthAnchor.constraint(equalToConstant: 320).isActive = true
 
         statusLabel.alignment = .center
         statusLabel.textColor = .secondaryLabelColor
@@ -44,6 +56,7 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         statusStack.spacing = 10
         statusStack.translatesAutoresizingMaskIntoConstraints = false
         statusStack.addArrangedSubview(spinner)
+        statusStack.addArrangedSubview(progressBar)
         statusStack.addArrangedSubview(statusLabel)
         statusStack.isHidden = true
         container.addSubview(statusStack)
@@ -64,7 +77,12 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
     }
 
     func prepare(url: URL, completion: @escaping (Error?) -> Void) {
+        sourceURL = url
         showStatus("正在准备视频预览…\n\(url.lastPathComponent)")
+
+        // Quick Look 会等这个回调之后才显示界面，所以先返回成功，
+        // 后续的检测、转封装、转码都在后台进行，状态直接画在已显示的界面上。
+        completion(nil)
 
         Task.detached { [weak self] in
             let playable = (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
@@ -72,7 +90,6 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                 await MainActor.run {
                     self?.debugOutcome("direct")
                     self?.startPlayback(url)
-                    self?.finish(nil, completion: completion)
                 }
                 return
             }
@@ -90,7 +107,6 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                         self?.outputURL = output
                         self?.debugOutcome("remux")
                         self?.startPlayback(output)
-                        self?.finish(nil, completion: completion)
                     }
                     return
                 }
@@ -103,11 +119,22 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
             }
 
             // 第二步：解码后重新编码为 H.264 + AAC。
+            var totalSeconds = FfmpegTranscode.maxSeconds
+            if let duration = try? await AVURLAsset(url: url).load(.duration) {
+                let seconds = duration.seconds
+                if seconds.isFinite && seconds > 0 {
+                    totalSeconds = min(totalSeconds, seconds)
+                }
+            }
             await MainActor.run {
-                self?.showStatus("正在用 ffmpeg 转码（只预览前 \(Int(FfmpegTranscode.maxSeconds)) 秒）…\n\(url.lastPathComponent)")
+                self?.showTranscodeProgress(seconds: 0, total: totalSeconds)
             }
             do {
-                let output = try FfmpegTranscode.makePlayableCopy(of: url, in: directory)
+                let output = try FfmpegTranscode.makePlayableCopy(of: url, in: directory) { seconds in
+                    Task { @MainActor [weak self] in
+                        self?.showTranscodeProgress(seconds: seconds, total: totalSeconds)
+                    }
+                }
                 let outputPlayable = await Self.isPlayable(output)
 
                 await MainActor.run {
@@ -115,11 +142,9 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                     if outputPlayable {
                         self?.debugOutcome("transcode")
                         self?.startPlayback(output)
-                        self?.finish(nil, completion: completion)
                     } else {
                         self?.debugOutcome("transcode-unplayable")
                         self?.showMessage("已用 ffmpeg 转码，但系统仍无法播放这段视频。")
-                        self?.finish(nil, completion: completion)
                     }
                 }
             } catch {
@@ -127,7 +152,6 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
                 await MainActor.run {
                     self?.debugOutcome("failed: \(message)")
                     self?.showMessage("无法用 ffmpeg 处理此视频\n\(message)")
-                    self?.finish(nil, completion: completion)
                 }
             }
         }
@@ -181,26 +205,36 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
     // MARK: - 状态
 
     private func showStatus(_ text: String) {
+        progressBar.isHidden = true
+        playerView.isHidden = true
+        spinner.isHidden = false
+        spinner.startAnimation(nil)
         statusLabel.stringValue = text
         statusLabel.textColor = .secondaryLabelColor
         statusStack.isHidden = false
-        spinner.isHidden = false
-        spinner.startAnimation(nil)
+    }
+
+    /// 转码进度：换掉转圈，显示确定进度条。
+    private func showTranscodeProgress(seconds: Double, total: Double) {
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        playerView.isHidden = true
+        progressBar.isHidden = false
+        progressBar.maxValue = max(total, 1)
+        progressBar.doubleValue = min(max(seconds, 0), progressBar.maxValue)
+        statusLabel.stringValue = "正在用 ffmpeg 转码（最多前 \(Int(total.rounded())) 秒）…\n已处理 \(Int(seconds)) 秒 · \(sourceURL?.lastPathComponent ?? "")"
+        statusLabel.textColor = .secondaryLabelColor
+        statusStack.isHidden = false
     }
 
     private func showMessage(_ text: String) {
         spinner.stopAnimation(nil)
         spinner.isHidden = true
+        progressBar.isHidden = true
         playerView.isHidden = true
         statusLabel.stringValue = text
         statusLabel.textColor = .secondaryLabelColor
         statusStack.isHidden = false
-    }
-
-    private func finish(_ error: Error?, completion: @escaping (Error?) -> Void) {
-        guard !finished else { return }
-        finished = true
-        completion(error)
     }
 
     // MARK: - 清理

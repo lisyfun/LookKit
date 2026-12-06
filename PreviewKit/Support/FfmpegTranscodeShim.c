@@ -55,7 +55,19 @@ typedef struct {
     int audio_capacity;
     double max_seconds;
     int stopped;
+    lk_progress_callback progress;
+    void *progress_opaque;
+    double last_progress_seconds;
 } lk_transcode;
+
+// 转码过程中按已处理的源时间回报进度，节流到 0.25 秒一次。
+static void lk_report_progress(lk_transcode *c, double seconds) {
+    if (!c->progress || seconds < c->last_progress_seconds + 0.25) {
+        return;
+    }
+    c->last_progress_seconds = seconds;
+    c->progress(seconds, c->progress_opaque);
+}
 
 // 把编码器当前可取的包写进输出文件。
 static int lk_receive_packets(lk_transcode *c, AVCodecContext *encoder,
@@ -251,6 +263,16 @@ static int lk_setup_audio(lk_transcode *c, char **error_out) {
 static int lk_process_video_frame(lk_transcode *c, AVFrame *frame,
                                   char **error_out) {
     AVCodecContext *encoder = c->video_enc;
+
+    double seconds = 0;
+    if (frame->pts != AV_NOPTS_VALUE) {
+        seconds = frame->pts * av_q2d(c->video_dec->pkt_timebase);
+    } else {
+        seconds = (double)c->video_frames * av_q2d(encoder->time_base);
+    }
+    if (seconds > 0) {
+        lk_report_progress(c, seconds);
+    }
 
     if (!c->sws) {
         c->sws = sws_getContext(frame->width, frame->height, frame->format,
@@ -491,7 +513,9 @@ static void lk_transcode_free(lk_transcode *c) {
 }
 
 int lk_transcode_to_mp4(const char *input, const char *output,
-                        double max_seconds, char **error_out) {
+                        double max_seconds,
+                        lk_progress_callback progress, void *progress_opaque,
+                        char **error_out) {
     if (error_out) {
         *error_out = NULL;
     }
@@ -501,6 +525,8 @@ int lk_transcode_to_mp4(const char *input, const char *output,
     c.video_index = -1;
     c.audio_index = -1;
     c.max_seconds = max_seconds;
+    c.progress = progress;
+    c.progress_opaque = progress_opaque;
     int result = -1;
     int ret;
 
