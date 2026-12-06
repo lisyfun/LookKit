@@ -7,4 +7,5 @@ public enum PreviewRoute: String, CaseIterable, Sendable {
     case plainText
     case folder
     case archive
+    case video
 }

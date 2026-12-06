@@ -27,6 +27,16 @@ if [ ! -d "$APP" ]; then
 fi
 
 echo "==> 安装到 /Applications"
+APPEX="$APP/Contents/PlugIns/VideoPreview.appex"
+rm -rf "$APPEX/Contents/Frameworks/FFmpeg" "$APPEX/Contents/Helpers" \
+  "$APPEX/Contents/MacOS/ffmpeg" "$APPEX/Contents/MacOS/lib"
+"$ROOT/Scripts/bundle-ffmpeg.sh" "$APP/Contents/Frameworks/LookKitPreviewKit.framework"
+codesign --force --sign - --timestamp=none \
+  --entitlements "$ROOT/Extensions/VideoPreview/VideoPreview.entitlements" "$APPEX"
+codesign --force --sign - --timestamp=none \
+  --entitlements "$ROOT/App/LookKit.entitlements" "$APP"
+codesign --verify --deep --strict "$APP"
+
 rm -rf /Applications/LookKit.app
 ditto "$APP" /Applications/LookKit.app
 xattr -dr com.apple.quarantine /Applications/LookKit.app 2>/dev/null || true
@@ -44,6 +54,7 @@ done
 pluginkit -e use -i dev.lookkit.LookKit.MarkdownPreview 2>/dev/null || true
 pluginkit -e use -i dev.lookkit.LookKit.FolderPreview 2>/dev/null || true
 pluginkit -e use -i dev.lookkit.LookKit.ArchivePreview 2>/dev/null || true
+pluginkit -e use -i dev.lookkit.LookKit.VideoPreview 2>/dev/null || true
 
 echo
 echo "==> 已注册的 LookKit 扩展"

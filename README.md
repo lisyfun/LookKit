@@ -7,28 +7,32 @@
 - Markdown（`.md` / `.markdown` / `.mdx`）
 - 源码与纯文本（常见语言，带轻量语法高亮）
 - 文件夹（名称 / 大小 / 修改时间列表）
-- 压缩包（ZIP / TAR / GZIP / TAR.GZ / TGZ / ZIP.GZ / 7Z / RAR / XZ / BZ2 / ZSTD / ISO / CPIO，列出条目、原始大小、压缩后大小）
+- 压缩包（文件树，目录可展开，显示原始大小 / 压缩后大小 / 时间）：ZIP / TAR / GZIP / TAR.GZ / TGZ / ZIP.GZ / 7Z / RAR / XZ / BZ2 / ZSTD / ISO / CPIO
+- 冷门视频（MKV / WebM / AVI / WMV / FLV / MPEG / M2TS / RM / RMVB / ASF / OGV）：内置 libavformat 转封装成 MP4 后播放
 
 ## 结构
 
 ```
 LookKit.app
 ├── Contents/MacOS/LookKit               SwiftUI 宿主 App
-├── Contents/Frameworks/LookKitPreviewKit.framework
+├── Contents/Frameworks/
+│   └── LookKitPreviewKit.framework
+│       └── Versions/A/Frameworks/       内嵌的 ffmpeg libav* 动态库
 └── Contents/PlugIns/
     ├── MarkdownPreview.appex            Markdown / 代码 / 纯文本
     ├── FolderPreview.appex              文件夹
-    └── ArchivePreview.appex             压缩包（含 7z / RAR）
+    ├── ArchivePreview.appex             压缩包（含 7z / RAR）
+    └── VideoPreview.appex               冷门视频
 ```
 
 - `PreviewKit/PreviewHostController.swift`：所有扩展共用的入口，负责 `QLPreviewingController` 与路由。
-- `PreviewKit/Renderers/`：四个渲染器。
+- `PreviewKit/Renderers/`：五个渲染器。
 - `Extensions/*`：极瘦 appex，只声明自己允许的路由和 `QLSupportedContentTypes`。
 
 ## 构建与安装
 
 ```sh
-brew install xcodegen        # 只需要一次
+brew install xcodegen ffmpeg  # ffmpeg 用于内嵌 libav* 动态库
 ./Scripts/install.sh
 ```
 
@@ -36,9 +40,11 @@ brew install xcodegen        # 只需要一次
 
 1. `xcodegen generate`
 2. `xcodebuild` 构建 Debug
-3. 复制到 `/Applications/LookKit.app`
-4. 启动一次 App，让 PluginKit 注册扩展
-5. 用 `pluginkit -e use` 启用三个扩展
+3. 把 Homebrew ffmpeg 的 libav* 动态库打包进 `LookKitPreviewKit.framework`，并把加载路径改写成 `@loader_path` 相对路径
+4. 用 appex 的 entitlements 重新签名
+5. 复制到 `/Applications/LookKit.app`
+6. 启动一次 App，让 PluginKit 注册扩展
+7. 用 `pluginkit -e use` 启用四个扩展
 
 ## 手动启用
 
@@ -46,7 +52,7 @@ brew install xcodegen        # 只需要一次
 
 > 系统设置 → 通用 → 登录项与扩展 → 快速查看
 
-勾选 **LookKit 文本预览**、**LookKit 文件夹预览** 和 **LookKit 压缩包预览**。
+勾选 **LookKit 文本预览**、**LookKit 文件夹预览**、**LookKit 压缩包预览** 和 **LookKit 视频预览**。
 
 ## 验证
 
@@ -67,10 +73,12 @@ App 里点「生成示例文件」会在 `~/Library/Application Support/LookKit/
 - 使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），适合本机开发；分发前需要换成 Developer ID 或 App Store 签名。
 - Markdown 渲染器是内置的轻量实现，不依赖第三方包；生产版建议换成 markdown-it / swift-markdown + highlight.js。
 - `.txt` 这类系统自带预览的格式，macOS 可能优先使用内置预览而不是第三方扩展；`.md`、源码文件和文件夹会走本扩展（Debug 构建可通过扩展容器里的 `lookkit-last-preview.txt` 确认）。
-- 压缩包支持 ZIP、TAR，以及 gzip 系列：`.gz` 单文件、`.tar.gz` / `.tgz`、`.zip.gz`。gzip 通过系统自带的 zlib（`-lz`）解压，解压后自动判断内层是 TAR、ZIP 还是普通文件。
-- 7Z、RAR（含 RAR5）、XZ、BZIP2、ZSTD、ISO、CPIO 通过 macOS 自带的 libarchive（与 `bsdtar` 同源）读取，不需要额外依赖。这些格式拿不到逐条压缩后大小，所以「压缩后」列显示为 `—`。
+- 压缩包以文件树展示，目录节点汇总子项数量与大小，可展开 / 折叠；文件较多时默认折叠，避免一次性展开卡顿。ZIP / TAR 由内置实现读取，gzip 通过系统自带的 zlib（`-lz`）解压，其余格式走 macOS 自带的 libarchive（与 `bsdtar` 同源）。libarchive 拿不到逐条压缩后大小，这类格式「压缩后」列显示为 `—`。
 - gzip 解压上限为 256 MB，超过会提示文件过大，避免预览扩展占用过多内存。
 - 加密压缩包不会解密：libarchive 读不到条目时会提示无法预览。
-- 视频预览暂未做：macOS 自带 Quick Look 已经接管 AVFoundation 能解码的 MP4/MOV，第三方扩展无法抢占；MKV / WebM 等格式需要自带 FFmpeg 才能解码，体积和许可成本较高，留待后续。
-- 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。
+- 视频预览：macOS 自带 Quick Look 已经接管 AVFoundation 能解码的 MP4/MOV，第三方扩展无法抢占，也不应抢占；本扩展只处理 `.mkv` / `.webm` / `.avi` / `.wmv` / `.flv` 等系统不认的格式。过程是「先用 AVFoundation 试播，不行就用内嵌的 libavformat 无损转封装成 MP4（`+faststart`，最多 10 分钟内容）再播放」，不做转码，所以速度和 CPU 开销都很低。
+- 转封装不解码画面，所以如果文件里的编码 AVFoundation 也不支持（例如某些 VP9 / AV1 变体），会提示「系统仍无法解码」。需要完整兼容就得再加解码/转码管线，体积会大很多，留待后续。
+- Quick Look 扩展受 App Sandbox 限制，**不能 `exec` 任何外部或内置的辅助二进制**（`ffmpeg` CLI 即使拷进 appex 也返回 `isExecutableFile == false`），所以 ffmpeg 必须以动态库形式链接进共享框架；这也是 `Scripts/bundle-ffmpeg.sh` 存在的原因。
+- 内嵌的 ffmpeg 动态库来自 Homebrew，本机是 ffmpeg 9.1（针对 macOS 27 构建）。工程 deployment target 是 macOS 15.6，在更低系统上运行时这些 .dylib 可能无法加载，届时需要用对应系统构建的 ffmpeg 重新打包。
+- 同一 UTI 同时被多个扩展声明时（例如 Unfold 也声明了 `.md` / `.mkv`），系统只会选一个。需要到「系统设置 → 通用 → 登录项与扩展 → 快速查看」里停用另一个。
 - 许可证：MIT。

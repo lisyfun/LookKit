@@ -48,6 +48,9 @@ targets:
       - target: ArchivePreview
         embed: true
         codeSign: true
+      - target: VideoPreview
+        embed: true
+        codeSign: true
 
   LookKitPreviewKit:
     type: framework
@@ -63,10 +66,23 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: LookKitPreviewKit
         SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/PreviewKit/Support/LookKitPreviewKit-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - /opt/homebrew/include
+          - /usr/local/include
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - /opt/homebrew/lib
+          - /usr/local/lib
         OTHER_LDFLAGS:
           - $(inherited)
           - "-lz"
           - "-larchive"
+          - "-lavformat"
+          - "-lavcodec"
+          - "-lswscale"
+          - "-lswresample"
+          - "-lavutil"
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../Frameworks"
@@ -120,6 +136,25 @@ targets:
         PRODUCT_NAME: ArchivePreview
         INFOPLIST_FILE: Extensions/ArchivePreview/Info.plist
         CODE_SIGN_ENTITLEMENTS: Extensions/ArchivePreview/ArchivePreview.entitlements
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/../../../../Frameworks"
+    dependencies:
+      - target: LookKitPreviewKit
+        embed: false
+        link: true
+
+  VideoPreview:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extensions/VideoPreview
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lookkit.LookKit.VideoPreview
+        PRODUCT_NAME: VideoPreview
+        INFOPLIST_FILE: Extensions/VideoPreview/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extensions/VideoPreview/VideoPreview.entitlements
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../../../../Frameworks"

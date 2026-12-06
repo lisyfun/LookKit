@@ -36,7 +36,18 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
             let controller = makeController(for: route)
             install(controller)
 
-            if let content = controller as? PreviewContentController {
+            if let deferred = controller as? DeferredPreviewContentController {
+                deferred.prepare(url: url) { error in
+                    #if DEBUG
+                    if let error {
+                        self.markPreviewActivity("error: \(error.localizedDescription)")
+                    } else {
+                        self.markPreviewActivity("rendered: \(route.rawValue)")
+                    }
+                    #endif
+                    completionHandler(error)
+                }
+            } else if let content = controller as? PreviewContentController {
                 try content.prepare(url: url)
                 #if DEBUG
                 markPreviewActivity("rendered: \(route.rawValue)")
@@ -77,6 +88,10 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         "7z", "rar", "xz", "bz2", "zst", "iso", "cpio", "lzma", "lz4"
     ]
 
+    private static let videoExtensions: Set<String> = [
+        "mkv", "webm", "wmv", "flv", "avi", "mpg", "mpeg", "m2ts", "rm", "rmvb", "asf", "ogv"
+    ]
+
     private static let markdownExtensions: Set<String> = [
         "md", "markdown", "mdown", "mkd", "mkdn", "mdx"
     ]
@@ -104,6 +119,9 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
         let ext = url.pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
 
+        if Self.videoExtensions.contains(ext) || conforms(type, to: "public.movie") {
+            return try checked(.video)
+        }
         if Self.archiveExtensions.contains(ext)
             || conforms(type, to: "public.zip-archive")
             || conforms(type, to: "public.tar-archive")
@@ -154,6 +172,8 @@ open class PreviewHostController: NSViewController, QLPreviewingController {
             return FolderPreviewController()
         case .archive:
             return ArchivePreviewController()
+        case .video:
+            return VideoPreviewController()
         }
     }
 
