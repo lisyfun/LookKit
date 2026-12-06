@@ -748,3 +748,30 @@ cleanup:
 void lk_transcode_free_error(char *error) {
     free(error);
 }
+
+double lk_probe_duration_seconds(const char *path) {
+    if (!path) {
+        return 0;
+    }
+    AVFormatContext *in = NULL;
+    if (avformat_open_input(&in, path, NULL, NULL) < 0) {
+        return 0;
+    }
+    double seconds = 0;
+    if (avformat_find_stream_info(in, NULL) >= 0 && in->duration > 0) {
+        seconds = (double)in->duration / AV_TIME_BASE;
+    } else {
+        // 容器没写总时长时，取各流里最大的 duration。
+        for (unsigned i = 0; i < in->nb_streams; i++) {
+            AVStream *stream = in->streams[i];
+            if (stream->duration > 0 && stream->time_base.den > 0) {
+                double s = (double)stream->duration * av_q2d(stream->time_base);
+                if (s > seconds) {
+                    seconds = s;
+                }
+            }
+        }
+    }
+    avformat_close_input(&in);
+    return seconds > 0 ? seconds : 0;
+}

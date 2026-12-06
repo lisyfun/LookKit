@@ -27,6 +27,15 @@ enum FfmpegTranscode {
         let message: String
     }
 
+    /// 用 libavformat 读取视频总时长；读不到返回 0。
+    /// AVFoundation 对 MKV / WebM / AVI 常常给不出 duration。
+    static func probeDuration(of url: URL) -> Double {
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return 0 }
+            return lk_probe_duration_seconds(path)
+        }
+    }
+
     /// 把源文件从 `start` 开始、时长 `duration` 的一段转成独立 MP4。
     /// - Parameter onProgress: 已处理的源时间（秒），在后台线程调用。
     static func makeSegment(
