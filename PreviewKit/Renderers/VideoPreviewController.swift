@@ -269,9 +269,9 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
         (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
     }
 
-    #if DEBUG
     /// 调试用：记录视频预览走了哪条路径，便于确认转封装是否真的生效。
     private func debugOutcome(_ outcome: String) {
+        #if DEBUG
         guard let directory = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -281,8 +281,8 @@ final class VideoPreviewController: NSViewController, DeferredPreviewContentCont
             atomically: true,
             encoding: .utf8
         )
+        #endif
     }
-    #endif
 
     // MARK: - 播放
 
