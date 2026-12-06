@@ -19,6 +19,8 @@ enum SyntaxHighlighter {
         let ns = code as NSString
         let fullRange = NSRange(location: 0, length: ns.length)
         guard fullRange.length > 0 else { return result }
+        // 超大文本跳过正则高亮，直接显示纯文本，避免打开时卡死。
+        guard ns.length <= 500_000 else { return result }
 
         var protected: [NSRange] = []
 
