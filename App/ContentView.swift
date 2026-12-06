@@ -43,8 +43,6 @@ struct ContentView: View {
             .scrollIndicators(.never)
 
             footer
-                .padding(.horizontal, 26)
-                .padding(.vertical, 13)
         }
         .frame(width: 660, height: 756)
         .background(background)
@@ -197,26 +195,28 @@ struct ContentView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            Label("扩展独立运行，退出 LookKit 后依然可用。", systemImage: "checkmark.seal")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button("退出 LookKit") {
-                NSApp.terminate(nil)
-            }
-            .buttonStyle(.borderless)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            Text("MIT · v\(version)")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.top, 6)
-        .overlay(alignment: .top) {
+        VStack(spacing: 0) {
             Rectangle()
                 .fill(Color.primary.opacity(0.07))
                 .frame(height: 1)
+
+            HStack(spacing: 12) {
+                Label("扩展独立运行，退出 LookKit 后依然可用。", systemImage: "checkmark.seal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("退出 LookKit") {
+                    NSApp.terminate(nil)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                Text("MIT · v\(version)")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(height: 46)
+            .padding(.horizontal, 26)
         }
     }
 
@@ -433,13 +433,12 @@ private struct StepRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 11) {
+        HStack(alignment: .center, spacing: 11) {
             Text("\(number)")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
                 .frame(width: 21, height: 21)
                 .background(Circle().fill(gradient))
-                .padding(.top, 0.5)
             Text(text)
                 .font(.callout)
                 .foregroundStyle(.primary)
