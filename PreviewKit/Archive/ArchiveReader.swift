@@ -45,9 +45,40 @@ enum ArchiveReader {
             return Result(format: "ZIP", entries: entries, truncated: entries.count >= maxEntries)
         }
 
-        // gzip：本版本只识别，不展开
+        // gzip：可能是 tar.gz、zip.gz，或单个压缩文件
         if data[0] == 0x1F, data[1] == 0x8B {
-            throw PreviewError.unsupportedType("gz")
+            let decompressed = try GzipArchiveReader.decompress(data)
+
+            if TarArchiveReader.looksLikeTar(decompressed) {
+                let entries = try TarArchiveReader.entries(in: decompressed)
+                return Result(
+                    format: "TAR.GZ",
+                    entries: entries,
+                    truncated: entries.count >= maxEntries
+                )
+            }
+
+            if decompressed.count >= 4,
+               decompressed[0] == 0x50, decompressed[1] == 0x4B,
+               decompressed[2] == 0x03 || decompressed[2] == 0x05 || decompressed[2] == 0x07 {
+                let entries = try ZipArchiveReader.entries(in: decompressed)
+                return Result(
+                    format: "ZIP.GZ",
+                    entries: entries,
+                    truncated: entries.count >= maxEntries
+                )
+            }
+
+            let header = GzipArchiveReader.headerInfo(data)
+            let fallbackName = url.deletingPathExtension().lastPathComponent
+            let entry = ArchiveEntry(
+                path: header.name ?? fallbackName,
+                kind: .file,
+                uncompressedSize: Int64(decompressed.count),
+                compressedSize: Int64(data.count),
+                modified: header.modified
+            )
+            return Result(format: "GZIP", entries: [entry], truncated: false)
         }
 
         if TarArchiveReader.looksLikeTar(data) {

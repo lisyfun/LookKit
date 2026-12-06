@@ -62,6 +62,10 @@ targets:
         DEFINES_MODULE: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: LookKitPreviewKit
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/PreviewKit/Support/LookKitPreviewKit-Bridging-Header.h
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - "-lz"
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../Frameworks"
